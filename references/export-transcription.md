@@ -34,6 +34,14 @@ missing and encrypted/unsupported images. Encrypted originals are not decoded.
 The initial adapter covers images; video/file/voice messages keep their existing
 export behavior. See [the format and supported index profile](../docs/media-manifest-proposal.md).
 
+## MCP media tools
+
+- `wechat_transcribe_voice(contact, days=7, limit=10)` returns recent voice transcripts in chronological order. The maximum is 20. It uses the same offline VoiceInfo/SILK/Whisper pipeline and cache, but suppresses transcript snippets in host logs. Missing backend/model states are explicit and never trigger a download.
+- `wechat_read_images(contact, days=7, limit=3)` returns a JSON summary followed by actual MCP image content. The maximum is 10 messages; each image is capped at 10 MiB and each call at 25 MiB. Only the existing verified per-message index is used. Missing, ambiguous and encrypted originals remain explicit; no unrelated cache scan or image decoder is implied.
+- `wechat_read_received_file(name, limit=8000, file_id="")` selects only below `msg/file`, rejects symlinks and path escapes, extracts supported text and copies the file to a fresh private export directory. Duplicate names require the returned opaque `file_id`. Files are capped at 100 MiB and extracted text at 20,000 characters. The default export root is `wechat_media/mcp` below the skill; set `WECHAT_MCP_EXPORT_DIR` to an agent-readable private directory when needed.
+
+These tools return private conversation content to the calling agent. As with any MCP response, that content enters the agent's model context even though extraction and transcription remain local.
+
 ## Voice model consent
 
 Check both `voice-backend` and `voice-model` in `doctor.py --json` before any export that may include audio.

@@ -66,3 +66,14 @@ def test_voice_cache_is_private(monkeypatch, tmp_path):
     assert json.loads(path.read_text(encoding="utf-8")) == {"1": "你好"}
     if os.name != "nt":
         assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+
+
+def test_transcription_can_keep_host_logs_silent(monkeypatch, capsys):
+    import transcribe_db
+    monkeypatch.setattr(transcribe_db, "_load_voice_cache", lambda: {})
+    monkeypatch.setattr(transcribe_db, "_fetch_blobs", lambda ids: {"1002": b"voice"})
+    monkeypatch.setattr(transcribe_db.voice_decode, "decode_voice_blob", lambda blob, wav: None)
+    monkeypatch.setattr(transcribe_db, "_transcribe_wav", lambda wav, lang, model: "私有转写")
+    monkeypatch.setattr(transcribe_db, "_save_voice_cache", lambda cache: None)
+    assert transcribe_db.transcribe_server_ids(["1002"], progress=False) == {"1002": "私有转写"}
+    assert capsys.readouterr().err == ""

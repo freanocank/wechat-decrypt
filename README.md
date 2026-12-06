@@ -97,6 +97,11 @@ The MCP server exposes the same core operations:
 | `wechat_recent_messages` | Review recent activity |
 | `wechat_chat_summary` | Structured recent-chat context |
 | `wechat_system_events` | Pats, recalls, group/friend changes, payments, calls, pins, and unknown events |
+| `wechat_transcribe_voice` | Offline transcripts for a contact's recent voice messages; never downloads a model implicitly |
+| `wechat_read_images` | Return bounded per-message image metadata and actual MCP image content |
+| `wechat_read_received_file` | Extract text and privately export one received file; `file_id` resolves duplicates |
+
+Voice defaults to 7 days and 10 messages (maximum 20). Images default to 7 days and 3 messages (maximum 10), with per-image and aggregate size caps. Encrypted or missing images return explicit statuses rather than a guessed cache file. Received files accept at most 100 MB and return a private `export_path`; set `WECHAT_MCP_EXPORT_DIR` to a directory readable by the agent host. Text extraction is capped at 20,000 characters. All three tools reject ambiguous contacts/files instead of selecting the first match.
 
 ## Export and voice
 
@@ -141,7 +146,7 @@ Unit tests use synthetic databases and require no personal WeChat data. The Wind
 python3 -m pytest -q
 python3 -m compileall -q appmsg.py config.py contacts.py crypto.py db.py message.py server.py scripts/common scripts/windows
 bash -n setup.sh scripts/macos/extract_key.sh
-.venv/bin/python -c "import asyncio, server; assert len(asyncio.run(server.mcp.list_tools())) == 6"
+.venv/bin/python -c "import asyncio, server; assert len(asyncio.run(server.mcp.list_tools())) == 9"
 ```
 
 Real-data checks are documented in [e2e/README.md](e2e/README.md). The Skill entrypoint is [SKILL.md](SKILL.md); platform and export details live under `references/` to keep agent context small.
