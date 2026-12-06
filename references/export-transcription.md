@@ -63,6 +63,13 @@ HTML displays local images inline and links to its own `<stem>.media-<id>.json` 
 2. Give the downstream Codex or Hermes workflow the local path to the scoped `--format json` export. It provides stable message IDs, a date-bounded conversation, and separate quote and attachment records. Keep raw databases, device keys, caches, and original saved images on the source machine. Pass the selected JSON and any explicitly needed copies of mapped images.
 3. Use `conversation.id` and each `messages[].id` for source traceability and repeat detection. Use `sender.id` when distinguishing participants with the same display name. For a reply, `body` is the current message and `quote.body` belongs to the earlier message.
 4. An image slot records that the message contains an image. Use the `status` and relative `path` to tell whether the export includes a mapped image. If image content is needed, save the selected image from the WeChat client and map that file to its attachment ID before exporting again. Leave missing or ambiguous images for review. The downstream workflow owns report interpretation, previews, and any separately authorized write.
+## MCP media tools
+
+- `wechat_transcribe_voice(contact, days=7, limit=10)` returns recent voice transcripts in chronological order. The maximum is 20. It uses the same offline VoiceInfo/SILK/Whisper pipeline and cache, but suppresses transcript snippets in host logs. Missing backend/model states are explicit and never trigger a download.
+- `wechat_read_images(contact, days=7, limit=3)` returns a JSON summary followed by actual MCP image content. The maximum is 10 messages; each image is capped at 10 MiB and each call at 25 MiB. Only the existing verified per-message index is used. Missing, ambiguous and encrypted originals remain explicit; no unrelated cache scan or image decoder is implied.
+- `wechat_read_received_file(name, limit=8000, file_id="")` selects only below `msg/file`, rejects symlinks and path escapes, extracts supported text and copies the file to a fresh private export directory. Duplicate names require the returned opaque `file_id`. Files are capped at 100 MiB and extracted text at 20,000 characters. The default export root is `wechat_media/mcp` below the skill; set `WECHAT_MCP_EXPORT_DIR` to an agent-readable private directory when needed.
+
+These tools return private conversation content to the calling agent. As with any MCP response, that content enters the agent's model context even though extraction and transcription remain local.
 
 ## Voice model consent
 

@@ -38,9 +38,12 @@ On Windows, use the equivalent venv Python path. Interpret `fail` as blocking an
 | Summarize recent chats and action items | `wechat_chat_summary` |
 | Review pats, recalls, group changes, payments, or calls | `wechat_system_events`; filter with a stable code or Chinese label |
 | Review shared music, videos, Channels, mini programs, files, or links | Use normal read/search/summary tools; inspect the structured `app` object in CLI JSON when exact metadata matters |
-| Statistics, media, or a received document | CLI `stats`, `media`, or `openfile` |
+| Transcribe recent voice messages | `wechat_transcribe_voice`; uses only the local backend/cache and never downloads a model implicitly |
+| Read recent images | `wechat_read_images`; returns MCP image content plus explicit unresolved/encrypted statuses |
+| Read a received document or file | `wechat_read_received_file`; returns extracted text and a private export path, using `file_id` for duplicates |
+| Statistics, bulk media, or legacy received-document lookup | CLI `stats`, `media`, or `openfile` |
 | Hand off a named group's messages for report extraction or another local workflow | Use `export_chat.py --format json` with explicit start and end dates. Follow the [structured handoff instructions](references/export-transcription.md#local-workflow-handoff). |
-| Export history or transcribe voice | Read [references/export-transcription.md](references/export-transcription.md) |
+| Export history or the underlying voice pipeline | Read [references/export-transcription.md](references/export-transcription.md) |
 | Missing chats, a missing shard, or a corrupted database | Read [references/db-repair.md](references/db-repair.md) |
 | macOS setup, key failure, or WeChat update | Read [references/macos.md](references/macos.md) |
 | Windows setup, key failure, or WeChat update | Read [references/windows.md](references/windows.md) |

@@ -97,6 +97,11 @@ MCP 暴露相同核心能力：
 | `wechat_recent_messages` | 查看最近动态 |
 | `wechat_chat_summary` | 提供结构化近期聊天上下文 |
 | `wechat_system_events` | 拍一拍、撤回、群/好友变更、红包、转账、通话、置顶及未知事件 |
+| `wechat_transcribe_voice` | 本地离线转写联系人近期语音；绝不隐式下载模型 |
+| `wechat_read_images` | 返回有界逐消息图片元数据和实际 MCP image content |
+| `wechat_read_received_file` | 提取接收文件文本并私有导出；重名时用 `file_id` 选择 |
+
+语音默认最近 7 天、10 条（最多 20）。图片默认最近 7 天、3 条（最多 10），并有单图和总量上限。加密或未下载的图片返回明确状态，不猜测其他缓存文件。接收文件最大 100 MB，返回私有 `export_path`；通过 `WECHAT_MCP_EXPORT_DIR` 配置 Agent 宿主可读的目录。文本提取最多 20,000 字符。三个工具遇到联系人或文件歧义都会返回候选，不会任意选择第一个。
 
 ## 导出与语音
 
@@ -136,7 +141,7 @@ TXT 显示相对路径，`.md` 和 `.html` 可预览支持的本地图片；缺�
 python3 -m pytest -q
 python3 -m compileall -q appmsg.py config.py contacts.py crypto.py db.py message.py server.py scripts/common scripts/windows
 bash -n setup.sh scripts/macos/extract_key.sh
-.venv/bin/python -c "import asyncio, server; assert len(asyncio.run(server.mcp.list_tools())) == 6"
+.venv/bin/python -c "import asyncio, server; assert len(asyncio.run(server.mcp.list_tools())) == 9"
 ```
 
 真实数据检查见 [e2e/README.md](e2e/README.md)。Skill 入口是 [SKILL.md](SKILL.md)；平台和导出细节放在 `references/`，减少 Agent 默认上下文。

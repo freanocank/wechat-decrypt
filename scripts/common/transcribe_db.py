@@ -80,14 +80,14 @@ def _fetch_blobs(server_ids: list[str]) -> dict[str, bytes]:
 
 
 def transcribe_server_ids(server_ids: list[str], model: str = DEFAULT_MODEL,
-                          use_cache: bool = True) -> dict[str, str]:
+                          use_cache: bool = True, progress: bool = True) -> dict[str, str]:
     sids = [str(s) for s in server_ids if s and str(s) != "0"]
     if not sids:
         return {}
     cache = _load_voice_cache() if use_cache else {}
     result = {s: cache[s] for s in sids if s in cache}
     missing = [s for s in sids if s not in result]
-    if result:
+    if result and progress:
         print(f"转写缓存命中 {len(result)} 条", file=sys.stderr)
     if not missing:
         return result
@@ -96,7 +96,8 @@ def transcribe_server_ids(server_ids: list[str], model: str = DEFAULT_MODEL,
         return result
     new: dict[str, str] = {}
     total = len(blobs)
-    print(f"转写 {total} 条语音（模型 {model}）...", file=sys.stderr)
+    if progress:
+        print(f"转写 {total} 条语音（模型 {model}）...", file=sys.stderr)
     with tempfile.TemporaryDirectory() as td:
         for i, (sid, blob) in enumerate(blobs.items(), 1):
             wav = os.path.join(td, f"{sid}.wav")
@@ -105,9 +106,11 @@ def transcribe_server_ids(server_ids: list[str], model: str = DEFAULT_MODEL,
                 text = _transcribe_wav(wav, lang="zh", model=model)
                 if text:
                     new[sid] = text
-                print(f"  [{i}/{total}] {text[:40]}", file=sys.stderr)
+                if progress:
+                    print(f"  [{i}/{total}] {text[:40]}", file=sys.stderr)
             except Exception as e:
-                print(f"  [{i}/{total}] svr_id={sid} 失败: {e}", file=sys.stderr)
+                if progress:
+                    print(f"  [{i}/{total}] svr_id={sid} 失败: {e}", file=sys.stderr)
     if use_cache and new:
         cache.update(new)
         _save_voice_cache(cache)

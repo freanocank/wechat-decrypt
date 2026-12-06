@@ -1,14 +1,15 @@
-"""WeChat MCP Server —— 可选薄门面。逻辑在 scripts/common/query.py(命令行核心),这里只把工具调用转发过去。
+"""WeChat MCP Server —— 可选薄门面，仅转发 query.py 与 mcp_media.py 的核心逻辑。
 
-entry 范式:命令行 query.py 为唯一核心(通用/可测/CI/分发);MCP 是可选层,每工具内部调 query。
-不要 MCP 也行——直接 `python scripts/common/query.py <子命令> [--json]`。
+不要 MCP 也可直接运行 `python scripts/common/query.py <子命令> [--json]`。
+语音、图片和接收文件由 mcp_media.py 复用现有只读索引、转写与导出管线。
 """
 import os
 import sys
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import FastMCP, Image
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts", "common"))
+import mcp_media  # noqa: E402
 import query  # noqa: E402
 
 mcp = FastMCP(
@@ -16,7 +17,8 @@ mcp = FastMCP(
     instructions=(
         "只读访问用户本机已授权的 WeChat 聊天记录。按请求限制日期和条数，不暴露密钥或明文库；"
         "联系人匹配含糊时让用户选择。支持普通消息、音乐/视频/视频号等分享卡片，以及拍一拍、撤回、"
-        "群变更、红包/转账、通话等系统事件。\n"
+        "群变更、红包/转账、通话等系统事件。语音转写仅使用本地缓存模型，不自动下载；"
+        "图片以 MCP image content 返回；接收文件返回文本提取和私有导出路径。\n"
         "[我] 表示用户自己发的，[对方] 表示联系人发的。"
     ),
 )
@@ -56,6 +58,26 @@ def wechat_chat_summary(days: int = 3) -> str:
 def wechat_system_events(event: str = "", days: int = 30, limit: int = 100) -> str:
     """读取拍一拍、撤回、群变更、红包/转账、通话等系统事件。event 可用 pat/recall 等稳定码或中文名称；留空返回全部。"""
     return query._human("events", query.system_events(event, days, limit))
+
+
+@mcp.tool()
+def wechat_transcribe_voice(contact: str, days: int = 7, limit: int = 10) -> str:
+    """离线转写指定联系人最近 N 天最多 limit 条语音；无本地模型时明确报错，不下载。默认最近7天10条。"""
+    return mcp_media.json_text(mcp_media.voice_transcripts(contact, days, limit))
+
+
+@mcp.tool()
+def wechat_read_images(contact: str, days: int = 7, limit: int = 3) -> list:
+    """返回指定联系人最近 N 天最多 limit 条图片消息及实际图片。默认最近7天3条；加密或未下载图片会标明原因。"""
+    result = mcp_media.image_messages(contact, days, limit)
+    summary = mcp_media.json_text(result["summary"])
+    return [summary] + [Image(data=item["data"], format=item["format"]) for item in result["images"]]
+
+
+@mcp.tool()
+def wechat_read_received_file(name: str, limit: int = 8000, file_id: str = "") -> str:
+    """按文件名读取接收文件，返回文本和私有 export_path；重名时用返回的 file_id 重试，绝不任意选第一个。"""
+    return mcp_media.json_text(mcp_media.read_received_file(name, limit, file_id))
 
 
 if __name__ == "__main__":
