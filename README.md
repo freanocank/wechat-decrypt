@@ -38,7 +38,7 @@ bash setup.sh
 .venv/bin/python scripts/common/doctor.py --json
 ```
 
-Setup creates an isolated `.venv`, installs SQLCipher and Python dependencies, links the checkout at `$HOME/.agents/skills/wechat-decrypt`, and registers the `wechat` stdio MCP server with Codex. Missing keys and local caches are migrated from the legacy `$HOME/.codex/skills/wechat-decrypt` copy without overwriting current files. If the user-skill path points to another checkout, inspect it first and then run `bash setup.sh --upgrade`; the previous path is retained as a timestamped backup.
+Setup creates an isolated `.venv`, installs SQLCipher and Python dependencies, links the checkout at `$HOME/.agents/skills/wechat-decrypt`, and registers the `wechat` stdio MCP server with Codex. On macOS, doctor validates every numbered message and media shard rather than stopping after any one readable message database. Missing keys and local caches are migrated from the legacy `$HOME/.codex/skills/wechat-decrypt` copy without overwriting current files. If the user-skill path points to another checkout, inspect it first and then run `bash setup.sh --upgrade`; the previous path is retained as a timestamped backup.
 
 Core setup stays lightweight. Install the optional local voice stack only when needed with `bash setup.sh --with-voice`; this installs sizeable ML libraries but not the approximately 3 GB model.
 
@@ -101,7 +101,7 @@ The MCP server exposes the same core operations:
 | `wechat_read_images` | Return bounded per-message image metadata and actual MCP image content |
 | `wechat_read_received_file` | Extract text and privately export one received file; `file_id` resolves duplicates |
 
-Voice defaults to 7 days and 10 messages (maximum 20), supports SILK and OPUS_RAW across all numbered media shards, and uses local FFmpeg for OPUS_RAW. Images default to 7 days and 3 messages (maximum 10), with per-image and aggregate size caps. On macOS, V2 AES/XOR images are decoded only after account-local kvcomm metadata produces a valid image signature; missing or unsupported images return explicit statuses rather than a guessed cache file. Received files accept at most 100 MB and return a private `export_path`; set `WECHAT_MCP_EXPORT_DIR` to a directory readable by the agent host. Text extraction is capped at 20,000 characters. All three tools reject ambiguous contacts/files instead of selecting the first match.
+Voice defaults to 7 days and 10 messages (maximum 20), supports SILK and OPUS_RAW across all numbered media shards, and uses local FFmpeg for OPUS_RAW. Images default to 7 days and 3 messages (maximum 10), with per-image and aggregate size caps. On macOS, V2 AES/XOR images are decoded only after account-local kvcomm metadata produces a valid image signature; static WXGF/HEVC images use local FFmpeg to produce PNG previews. If a message row is missing but its resource index is intact, the image is recovered and marked `resource_index_only`; missing or unsupported images return explicit statuses rather than a guessed cache file. Received files accept at most 100 MB and return a private `export_path`; set `WECHAT_MCP_EXPORT_DIR` to a directory readable by the agent host. Text extraction is capped at 20,000 characters. All three tools reject ambiguous contacts/files instead of selecting the first match.
 
 ## Export and voice
 

@@ -1,4 +1,5 @@
 import struct
+from types import SimpleNamespace
 
 import pytest
 from cryptography.hazmat.primitives.ciphers import Cipher
@@ -45,6 +46,46 @@ def test_wrong_candidate_is_not_accepted():
 def test_no_key_metadata_remains_explicit(tmp_path):
     with pytest.raises(ValueError, match='v2_key_unavailable'):
         image_v2.decrypt(b'anything', 'wxid_example', tmp_path)
+
+
+def _wxgf_payload():
+    header = bytearray(200)
+    header[:4] = b'wxgf'
+    header[7:9] = (1).to_bytes(2, 'big')
+    header[9:11] = (1).to_bytes(2, 'big')
+    stream = b''.join(b'\x00\x00\x00\x01' + bytes([value << 1]) + b'payload'
+                      for value in (32, 33, 34, 19))
+    return bytes(header) + stream
+
+
+def test_wxgf_v2_image_exports_local_png_preview(indexed, monkeypatch):
+    import wxgf
+    wxid = 'wxid_test001'
+    row, _ = indexed.add(content=_encrypt(_wxgf_payload(), wxid))
+    kvcomm = indexed.source.parent.parent / 'app_data' / 'net' / 'kvcomm'
+    kvcomm.mkdir(parents=True)
+    (kvcomm / f'key__{CODE}_local.statistic').write_bytes(b'filename-only metadata')
+    monkeypatch.setattr(wxgf.shutil, 'which', lambda name: '/ffmpeg')
+
+    def convert(args, **kwargs):
+        from pathlib import Path
+        Path(args[-1]).write_bytes(PNG)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(wxgf.subprocess, 'run', convert)
+    manifest = media_manifest.export_images(
+        [row], indexed.conversation, indexed.table, indexed.output / 'wxgf.txt',
+        indexed.storage, indexed.source, v2_wxid=wxid,
+    )
+    entry = manifest['entries'][0]
+    assert entry['status'] == 'resolved'
+    assert (indexed.output / entry['files'][0]['path']).read_bytes() == PNG
+
+
+def test_wxgf_rejects_data_without_hevc_parameter_sets():
+    import wxgf
+    with pytest.raises(ValueError, match='wxgf_decode_failed'):
+        wxgf.decode(b'wxgf' + bytes(100))
 
 
 def test_index_export_uses_validated_account_key(indexed):

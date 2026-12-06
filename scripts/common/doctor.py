@@ -69,14 +69,13 @@ def _mcp_api_check() -> Check:
 
 def _mac_key_database_check(skill_dir: str, data_dirs: list[str]) -> Check:
     databases = sorted(
-        database
+        (kind, database)
         for data_dir in data_dirs
-        for database in glob.glob(
-            os.path.join(data_dir, "message", "message_[0-9].db")
-        )
+        for kind, pattern in (("message", "message_[0-9].db"), ("media", "media_[0-9].db"))
+        for database in glob.glob(os.path.join(data_dir, "message", pattern))
         if os.path.isfile(database)
     )
-    if not databases:
+    if not any(kind == "message" for kind, _database in databases):
         return Check(
             "key-database",
             "fail",
@@ -87,7 +86,9 @@ def _mac_key_database_check(skill_dir: str, data_dirs: list[str]) -> Check:
         "import crypto,db,sys; "
         "raise SystemExit(0 if db.test_key(crypto.load_key(), sys.argv[1]) else 1)"
     )
-    for database in databases:
+    readable = {"message": 0, "media": 0}
+    failed = []
+    for kind, database in databases:
         try:
             result = subprocess.run(
                 [sys.executable, "-c", probe, database],
@@ -97,19 +98,21 @@ def _mac_key_database_check(skill_dir: str, data_dirs: list[str]) -> Check:
                 timeout=12,
             )
         except (OSError, subprocess.TimeoutExpired):
-            continue
-        if result.returncode == 0:
-            return Check(
-                "key-database",
-                "ok",
-                "Current key opens a message database",
-            )
-    return Check(
-        "key-database",
-        "fail",
-        "Current key cannot open any message database",
-        "Read references/macos.md and re-extract the key",
-    )
+            result = None
+        if result is not None and result.returncode == 0:
+            readable[kind] += 1
+        else:
+            failed.append(os.path.basename(database))
+    total = {kind: sum(item == kind for item, _database in databases) for kind in readable}
+    detail = f"Current key opens {readable['message']}/{total['message']} message and {readable['media']}/{total['media']} media shards"
+    if failed:
+        return Check(
+            "key-database",
+            "fail",
+            detail + "; unreadable: " + ", ".join(failed),
+            "Do not delete databases; inspect unreadable shards before re-extracting the key",
+        )
+    return Check("key-database", "ok", detail)
 
 
 def _read_key(path: str) -> tuple[bool, str]:

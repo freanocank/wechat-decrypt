@@ -39,7 +39,7 @@ On Windows, use the equivalent venv Python path. Interpret `fail` as blocking an
 | Review pats, recalls, group changes, payments, or calls | `wechat_system_events`; filter with a stable code or Chinese label |
 | Review shared music, videos, Channels, mini programs, files, or links | Use normal read/search/summary tools; inspect the structured `app` object in CLI JSON when exact metadata matters |
 | Transcribe recent voice messages | `wechat_transcribe_voice`; uses only the local backend/cache and never downloads a model implicitly |
-| Read recent images | `wechat_read_images`; returns MCP image content, validates macOS V2 keys from local kvcomm metadata, and keeps missing/unsupported states explicit |
+| Read recent images | `wechat_read_images`; returns MCP image content, validates macOS V2 keys from local kvcomm metadata, converts static WXGF locally, and can recover an indexed image whose message row is missing (`resource_index_only`) |
 | Read a received document or file | `wechat_read_received_file`; returns extracted text and a private export path, using `file_id` for duplicates |
 | Statistics, bulk media, or legacy received-document lookup | CLI `stats`, `media`, or `openfile` |
 | Hand off a named group's messages for report extraction or another local workflow | Use `export_chat.py --format json` with explicit start and end dates. Follow the [structured handoff instructions](references/export-transcription.md#local-workflow-handoff). |

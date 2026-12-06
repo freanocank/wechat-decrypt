@@ -173,6 +173,8 @@ def _contained(path, root):
 
 
 def _image_suffix(header):
+    if header.startswith(b'wxgf'):
+        return '.wxgf'
     if header.startswith(b'\xff\xd8\xff'):
         return '.jpg'
     if header.startswith(b'\x89PNG\r\n\x1a\n'):
@@ -208,6 +210,16 @@ def _copy_image(link, account, destination, v2_wxid=None):
                 except ValueError as failure:
                     reason = str(failure)
                     return None, reason if reason in ('v2_key_unavailable', 'v2_decode_failed') else 'v2_decode_failed'
+            if suffix == '.wxgf':
+                import wxgf
+                try:
+                    if plaintext is None:
+                        plaintext = header + handle.read()
+                    plaintext = wxgf.decode(plaintext)
+                    suffix = '.png'
+                except ValueError as failure:
+                    reason = str(failure)
+                    return None, reason if reason in ('wxgf_decoder_unavailable', 'wxgf_decode_failed') else 'wxgf_decode_failed'
             if not suffix:
                 return None, 'encrypted_unsupported' if source.suffix.lower() == '.dat' else 'unsupported_image_format'
             target = destination / (source.name if source.suffix.lower() == suffix else source.name + suffix)

@@ -65,13 +65,56 @@ def _rows(match, days, limit, type_code):
     return sorted(selected, key=lambda row: int(row.get('create_time') or 0), reverse=True)[:limit]
 
 
+def _resource_image_rows(match, days, limit):
+    import media_manifest
+    resource = Path(db.find_data_dir()) / 'message' / 'message_resource.db'
+    if not resource.is_file():
+        return []
+    now = int(time.time())
+    rows = db.query(
+        str(resource),
+        'SELECT i.message_local_id AS local_id, i.message_svr_id AS server_id, '
+        'i.message_create_time AS create_time, i.message_local_type AS local_type '
+        'FROM MessageResourceInfo i JOIN ChatName2Id c ON c.rowid=i.chat_id '
+        f'WHERE c.user_name={media_manifest._literal(match[1])} '
+        'AND (i.message_local_type & 65535)=3 '
+        f'AND i.message_create_time>{now - days * 86400} AND i.message_create_time<={now} '
+        f'ORDER BY i.message_create_time DESC LIMIT {limit};',
+    )
+    for row in rows:
+        row['_db'] = str(resource)
+        row['message_hex'] = ''
+        row['_resource_only'] = True
+    return rows
+
+
+def _image_rows(match, days, limit):
+    rows = _rows(match, days, limit, 3)
+    identities = {
+        str(row.get('server_id') or '0') if str(row.get('server_id') or '0') != '0'
+        else f"{row.get('local_id')}:{row.get('create_time')}"
+        for row in rows
+    }
+    recovered = []
+    for row in _resource_image_rows(match, days, limit):
+        server_id = str(row.get('server_id') or '0')
+        identity = server_id if server_id != '0' else f"{row.get('local_id')}:{row.get('create_time')}"
+        if identity not in identities:
+            recovered.append(row)
+    return sorted(rows + recovered, key=lambda row: int(row.get('create_time') or 0), reverse=True)[:limit]
+
+
 def _meta(row):
     formatted = query._fmt_msg(row)
-    return {
+    result = {
         'time': formatted['time'],
         'direction': formatted['direction'],
         'server_id': str(row.get('server_id') or '0'),
     }
+    if row.get('_resource_only'):
+        result['source'] = 'resource_index_only'
+        result['warning'] = 'message_row_missing'
+    return result
 
 
 def _voice_ready():
@@ -131,7 +174,7 @@ def image_messages(contact, days=7, limit=3):
     match, error = _contact(contact)
     if error:
         return {'summary': error, 'images': []}
-    rows = list(reversed(_rows(match, days, limit, 3)))
+    rows = list(reversed(_image_rows(match, days, limit)))
     summary = {
         'contact': {'wxid': match[1], 'display': match[2]},
         'days': days,

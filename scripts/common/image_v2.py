@@ -52,6 +52,8 @@ def _decrypt_with_code(data, wxid, code):
 
 
 def _signature(data):
+    if data.startswith(b'wxgf'):
+        return '.wxgf'
     if data.startswith(b'\xff\xd8\xff'):
         return '.jpg'
     if data.startswith(b'\x89PNG\r\n\x1a\n'):

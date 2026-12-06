@@ -72,6 +72,24 @@ def test_mac_key_database_check_accepts_one_readable_database(monkeypatch, tmp_p
     assert check.status == "ok"
 
 
+def test_mac_key_database_check_reports_every_unreadable_shard(monkeypatch, tmp_path):
+    data_dir = tmp_path / "account" / "db_storage"
+    message_dir = data_dir / "message"
+    message_dir.mkdir(parents=True)
+    for name in ("message_0.db", "message_1.db", "media_0.db"):
+        (message_dir / name).write_bytes(b"database")
+
+    def run(*args, **kwargs):
+        return SimpleNamespace(returncode=1 if args[0][-1].endswith("message_1.db") else 0)
+
+    monkeypatch.setattr(doctor.subprocess, "run", run)
+    check = doctor._mac_key_database_check(str(tmp_path), [str(data_dir)])
+    assert check.status == "fail"
+    assert "1/2 message and 1/1 media" in check.detail
+    assert "message_1.db" in check.detail
+    assert "message_0.db" not in check.detail
+
+
 def test_mac_key_database_check_fails_without_message_database(tmp_path):
     check = doctor._mac_key_database_check(str(tmp_path), [str(tmp_path)])
 

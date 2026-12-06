@@ -85,6 +85,21 @@ def test_image_tool_resolves_actual_index_and_returns_bytes(indexed):
     assert 'path' not in str(result['summary'])
 
 
+def test_image_tool_recovers_resource_when_message_row_is_missing(indexed):
+    import contacts, db, mcp_media
+    indexed.add(local_id=100, server_id=9000, stamp=int(time.time()))
+    contacts.invalidate_cache()
+    db.reset_caches()
+    result = mcp_media.image_messages(SAMPLE_WXID, days=1, limit=3)
+    assert result['summary']['count'] == 1
+    assert result['summary']['image_count'] == 1
+    message = result['summary']['messages'][0]
+    assert message['status'] == 'resolved'
+    assert message['message']['source'] == 'resource_index_only'
+    assert message['message']['warning'] == 'message_row_missing'
+    assert result['images'] == [{'data': PNG, 'format': 'png'}]
+
+
 def test_image_size_cap_returns_metadata_without_image(indexed, monkeypatch):
     import contacts, db, mcp_media
     stamp = int(time.time())

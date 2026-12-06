@@ -38,7 +38,7 @@ bash setup.sh
 .venv/bin/python scripts/common/doctor.py --json
 ```
 
-安装脚本会创建隔离的 `.venv`、安装 SQLCipher 与 Python 依赖、把当前仓库链接到 `$HOME/.agents/skills/wechat-decrypt`，并向 Codex 注册 `wechat` stdio MCP。旧 `$HOME/.codex/skills/wechat-decrypt` 中缺失的密钥和本地缓存会被迁移，但绝不覆盖当前文件。如果用户 Skill 已指向其他仓库，先检查旧目录，再执行 `bash setup.sh --upgrade`；旧路径会保留为带时间戳的备份。
+安装脚本会创建隔离的 `.venv`、安装 SQLCipher 与 Python 依赖、把当前仓库链接到 `$HOME/.agents/skills/wechat-decrypt`，并向 Codex 注册 `wechat` stdio MCP。macOS 的 doctor 会逐一验证所有编号消息和语音分片，而不是只确认任意一个消息库可打开。旧 `$HOME/.codex/skills/wechat-decrypt` 中缺失的密钥和本地缓存会被迁移，但绝不覆盖当前文件。如果用户 Skill 已指向其他仓库，先检查旧目录，再执行 `bash setup.sh --upgrade`；旧路径会保留为带时间戳的备份。
 
 普通安装保持轻量。仅在需要本地语音转写时执行 `bash setup.sh --with-voice`；它会安装较大的 ML 运行库，但不会下载约 3 GB 的模型。
 
@@ -101,7 +101,7 @@ MCP 暴露相同核心能力：
 | `wechat_read_images` | 返回有界逐消息图片元数据和实际 MCP image content |
 | `wechat_read_received_file` | 提取接收文件文本并私有导出；重名时用 `file_id` 选择 |
 
-语音默认最近 7 天、10 条（最多 20），跨所有编号 media 分片支持 SILK 与 OPUS_RAW，OPUS_RAW 使用本地 FFmpeg。图片默认最近 7 天、3 条（最多 10），并有单图和总量上限。macOS 的 V2 AES/XOR 图片仅在账号本地 kvcomm 元数据派生出通过签名验证的密钥后解码；缺失或不支持的图片返回明确状态，不猜测其他缓存文件。接收文件最大 100 MB，返回私有 `export_path`；通过 `WECHAT_MCP_EXPORT_DIR` 配置 Agent 宿主可读的目录。文本提取最多 20,000 字符。三个工具遇到联系人或文件歧义都会返回候选，不会任意选择第一个。
+语音默认最近 7 天、10 条（最多 20），跨所有编号 media 分片支持 SILK 与 OPUS_RAW，OPUS_RAW 使用本地 FFmpeg。图片默认最近 7 天、3 条（最多 10），并有单图和总量上限。macOS 的 V2 AES/XOR 图片仅在账号本地 kvcomm 元数据派生出通过签名验证的密钥后解码；静态 WXGF/HEVC 图片使用本地 FFmpeg 生成 PNG 预览。若正文行缺失但资源索引完整，工具会回补图片并标记 `resource_index_only`；缺失或不支持的图片返回明确状态，不猜测其他缓存文件。接收文件最大 100 MB，返回私有 `export_path`；通过 `WECHAT_MCP_EXPORT_DIR` 配置 Agent 宿主可读的目录。文本提取最多 20,000 字符。三个工具遇到联系人或文件歧义都会返回候选，不会任意选择第一个。
 
 ## 导出与语音
 
