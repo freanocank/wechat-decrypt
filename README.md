@@ -17,7 +17,7 @@ Use it only with local data you own or are authorized to access.
 - Classifies pats, recalls, group/friend changes, red packets, payments, calls, pins, and unknown system events.
 - Parses music, video links, Channels/live streams, mini programs, files, quotes, and unknown share cards while preserving titles, descriptions, sources, and URLs.
 - Exports a contact and date range without an artificial message-count cap.
-- Transcribes locally downloaded SILK voice messages with Whisper.
+- Transcribes locally downloaded SILK and OPUS_RAW voice messages with Whisper across all media shards.
 - Diagnoses the installation without exposing raw keys.
 - Supports verified macOS and Windows key/decryption flows.
 
@@ -101,7 +101,7 @@ The MCP server exposes the same core operations:
 | `wechat_read_images` | Return bounded per-message image metadata and actual MCP image content |
 | `wechat_read_received_file` | Extract text and privately export one received file; `file_id` resolves duplicates |
 
-Voice defaults to 7 days and 10 messages (maximum 20). Images default to 7 days and 3 messages (maximum 10), with per-image and aggregate size caps. Encrypted or missing images return explicit statuses rather than a guessed cache file. Received files accept at most 100 MB and return a private `export_path`; set `WECHAT_MCP_EXPORT_DIR` to a directory readable by the agent host. Text extraction is capped at 20,000 characters. All three tools reject ambiguous contacts/files instead of selecting the first match.
+Voice defaults to 7 days and 10 messages (maximum 20), supports SILK and OPUS_RAW across all numbered media shards, and uses local FFmpeg for OPUS_RAW. Images default to 7 days and 3 messages (maximum 10), with per-image and aggregate size caps. On macOS, V2 AES/XOR images are decoded only after account-local kvcomm metadata produces a valid image signature; missing or unsupported images return explicit statuses rather than a guessed cache file. Received files accept at most 100 MB and return a private `export_path`; set `WECHAT_MCP_EXPORT_DIR` to a directory readable by the agent host. Text extraction is capped at 20,000 characters. All three tools reject ambiguous contacts/files instead of selecting the first match.
 
 ## Export and voice
 

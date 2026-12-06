@@ -146,7 +146,7 @@ def image_messages(contact, days=7, limit=3):
     total_bytes = 0
     with tempfile.TemporaryDirectory(prefix='wechat-mcp-images-') as directory:
         output = Path(directory) / 'images.txt'
-        manifest = media_manifest.export_images(rows, match[1], match[0], output)
+        manifest = media_manifest.export_images(rows, match[1], match[0], output, v2_wxid=db.get_my_wxid())
         for row, entry in zip(rows, manifest['entries']):
             item = {'message': _meta(row), 'status': entry['status'], 'images': []}
             if entry.get('reason'):

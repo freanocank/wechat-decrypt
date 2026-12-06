@@ -66,7 +66,7 @@ HTML displays local images inline and links to its own `<stem>.media-<id>.json` 
 ## MCP media tools
 
 - `wechat_transcribe_voice(contact, days=7, limit=10)` returns recent voice transcripts in chronological order. The maximum is 20. It uses the same offline VoiceInfo/SILK/Whisper pipeline and cache, but suppresses transcript snippets in host logs. Missing backend/model states are explicit and never trigger a download.
-- `wechat_read_images(contact, days=7, limit=3)` returns a JSON summary followed by actual MCP image content. The maximum is 10 messages; each image is capped at 10 MiB and each call at 25 MiB. Only the existing verified per-message index is used. Missing, ambiguous and encrypted originals remain explicit; no unrelated cache scan or image decoder is implied.
+- `wechat_read_images(contact, days=7, limit=3)` returns a JSON summary followed by actual MCP image content. The maximum is 10 messages; each image is capped at 10 MiB and each call at 25 MiB. Only the existing verified per-message index is used. On macOS, V2 AES/XOR images are decoded when a numeric kvcomm key candidate and normalized account wxid produce a verified image signature. Missing resources, unavailable keys and unsupported profiles remain explicit; no unrelated cache scan is used.
 - `wechat_read_received_file(name, limit=8000, file_id="")` selects only below `msg/file`, rejects symlinks and path escapes, extracts supported text and copies the file to a fresh private export directory. Duplicate names require the returned opaque `file_id`. Files are capped at 100 MiB and extracted text at 20,000 characters. The default export root is `wechat_media/mcp` below the skill; set `WECHAT_MCP_EXPORT_DIR` to an agent-readable private directory when needed.
 
 These tools return private conversation content to the calling agent. As with any MCP response, that content enters the agent's model context even though extraction and transcription remain local.
@@ -81,7 +81,7 @@ Check both `voice-backend` and `voice-model` in `doctor.py --json` before any ex
 - User approves: rerun with `--transcribe`; the first run downloads the platform model.
 - User declines: use `--no-transcribe`.
 
-macOS uses `mlx-whisper`; Windows uses `faster-whisper` CPU int8. Both read SILK v3 blobs from `VoiceInfo.voice_data`, decode locally, and align transcripts through `svr_id == server_id`.
+macOS uses `mlx-whisper`; Windows uses `faster-whisper` CPU int8. Both read blobs from `VoiceInfo.voice_data` in every numbered `media_*.db` shard and align transcripts through `svr_id == server_id`. SILK v3 uses `pilk`; the length-framed `_V1` OPUS_RAW profile is wrapped locally as Ogg Opus and decoded with FFmpeg. Conflicting duplicate blobs are rejected rather than overwritten.
 
 To transcribe independently or reuse a prior map:
 

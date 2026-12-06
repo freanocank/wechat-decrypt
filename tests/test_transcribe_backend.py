@@ -3,8 +3,12 @@ import importlib
 import sys
 import json
 import os
+from pathlib import Path
+import sqlite3
 import stat
 import types
+
+import pytest
 
 
 def test_import_does_not_require_pilk(monkeypatch):
@@ -77,3 +81,28 @@ def test_transcription_can_keep_host_logs_silent(monkeypatch, capsys):
     monkeypatch.setattr(transcribe_db, "_save_voice_cache", lambda cache: None)
     assert transcribe_db.transcribe_server_ids(["1002"], progress=False) == {"1002": "私有转写"}
     assert capsys.readouterr().err == ""
+
+
+def _add_voice_shard(win_backend, server_id, voice_data):
+    path = Path(win_backend) / "wxid_test001_a2f4" / "db_storage" / "message" / "media_1.db"
+    with sqlite3.connect(path) as connection:
+        connection.execute("CREATE TABLE VoiceInfo (svr_id INTEGER, voice_data BLOB);")
+        connection.execute("INSERT INTO VoiceInfo VALUES (?, ?)", (server_id, voice_data))
+    return path
+
+
+def test_fetch_blobs_reads_every_media_shard(win_backend):
+    import db, transcribe_db
+    shard = _add_voice_shard(win_backend, 2002, b"new-voice")
+    assert db.get_media_dbs() == [db.get_media_db(), str(shard)]
+    assert transcribe_db._fetch_blobs([1002, 2002]) == {
+        "1002": bytes.fromhex("0223214653494C4B5F5633"),
+        "2002": b"new-voice",
+    }
+
+
+def test_conflicting_duplicate_voice_blobs_are_rejected(win_backend):
+    import transcribe_db
+    _add_voice_shard(win_backend, 1002, b"conflicting-voice")
+    with pytest.raises(ValueError, match="conflicting voice resources"):
+        transcribe_db._fetch_blobs([1002])

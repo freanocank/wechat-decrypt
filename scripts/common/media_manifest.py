@@ -184,7 +184,7 @@ def _image_suffix(header):
     return None
 
 
-def _copy_image(link, account, destination):
+def _copy_image(link, account, destination, v2_wxid=None):
     parts = [link['dir1_name'], link['dir2_name'], link['file_name']]
     if any(not isinstance(p, str) or not p or p in ('.', '..') or re.search(r'[/\\:\x00]', p) for p in parts):
         return None, 'unsafe_index_path'
@@ -193,8 +193,21 @@ def _copy_image(link, account, destination):
         return None, 'unsafe_index_path'
     try:
         with source.open('rb') as handle:
+            before = os.fstat(handle.fileno())
             header = handle.read(12)
             suffix = _image_suffix(header)
+            plaintext = None
+            if not suffix and v2_wxid and header.startswith(b'\x07\x08V2'):
+                import image_v2
+                try:
+                    encrypted = header + handle.read()
+                    after = os.fstat(handle.fileno())
+                    if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                        return None, 'resource_changed'
+                    plaintext, suffix = image_v2.decrypt(encrypted, v2_wxid, account)
+                except ValueError as failure:
+                    reason = str(failure)
+                    return None, reason if reason in ('v2_key_unavailable', 'v2_decode_failed') else 'v2_decode_failed'
             if not suffix:
                 return None, 'encrypted_unsupported' if source.suffix.lower() == '.dat' else 'unsupported_image_format'
             target = destination / (source.name if source.suffix.lower() == suffix else source.name + suffix)
@@ -204,12 +217,14 @@ def _copy_image(link, account, destination):
             os.chmod(destination.parent, 0o700)
             destination.mkdir(exist_ok=True, mode=0o700)
             os.chmod(destination, 0o700)
-            before = os.fstat(handle.fileno())
-            handle.seek(0)
             fd, temporary = tempfile.mkstemp(prefix='.image-', dir=destination)
             try:
                 with os.fdopen(fd, 'wb') as output:
-                    shutil.copyfileobj(handle, output)
+                    if plaintext is None:
+                        handle.seek(0)
+                        shutil.copyfileobj(handle, output)
+                    else:
+                        output.write(plaintext)
                 after = os.fstat(handle.fileno())
                 if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
                     return None, 'resource_changed'
@@ -236,7 +251,7 @@ def write_manifest(path, manifest):
             os.unlink(temporary)
 
 
-def export_images(rows, conversation, table, output_path, storage=None, account=None):
+def export_images(rows, conversation, table, output_path, storage=None, account=None, v2_wxid=None):
     """Return a sidecar containing only image messages in the selected transcript."""
     selected = [r for r in rows if message.normalize_type(r.get('local_type', '')) == '3']
     output = Path(output_path).absolute()
@@ -273,7 +288,7 @@ def export_images(rows, conversation, table, output_path, storage=None, account=
             reason = 'original_account_missing'
             links = []
         for link in links:
-            target, failure = _copy_image(link, account, destination)
+            target, failure = _copy_image(link, account, destination, v2_wxid)
             if target:
                 entry['files'].append({'path': target.relative_to(output.parent).as_posix()})
             elif failure:

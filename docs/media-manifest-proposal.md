@@ -54,7 +54,8 @@ in different shards or conversations stay distinct. Each message gets a distinct
 asset directory, so equal basenames do not overwrite other messages. A stored
 `.dat` containing a supported plaintext image receives a detected image suffix.
 
-Statuses are `resolved`, `not_found` and `encrypted_unsupported`. Unresolved entries
+Statuses are `resolved`, `not_found` and `encrypted_unsupported`, with optional
+`v2_key_unavailable` and `v2_decode_failed` when MCP V2 decoding was attempted. Unresolved entries
 have empty `files` and a `reason` such as `resource_missing`, `hardlink_missing`,
 `ambiguous_resource`, `ambiguous_location`, `index_missing`, `unsupported_schema`,
 `unsupported_resource_profile`, `original_account_missing` or
@@ -84,9 +85,12 @@ its native account format still depends on this index profile.
    cache files for filename guesses.
 
 Unknown schemas/protobuf profiles remain unresolved with an explicit reason.
-The exporter only copies supported plaintext images. Encrypted `.dat` originals
-remain `encrypted_unsupported`; image AES/XOR decoding is a separate feature, as
-specified in the issue. Video, file and voice export retain their existing behavior.
+The ordinary exporter only copies supported plaintext images. Encrypted `.dat` originals
+remain `encrypted_unsupported` unless the MCP caller explicitly enables the optional V2 path.
+That path uses account-local macOS kvcomm filename metadata and the normalized wxid to derive
+candidate AES/XOR keys, accepting one only after PKCS7 and known-image-signature validation.
+Missing metadata and failed validation stay `v2_key_unavailable` or `v2_decode_failed`.
+Video, file and voice export retain their existing behavior.
 
 ## Local data and verification
 

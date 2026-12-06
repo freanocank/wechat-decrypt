@@ -6,6 +6,7 @@ import hashlib
 import io
 import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 
@@ -287,16 +288,23 @@ def reset_caches() -> None:
     _media_db_path = None
 
 
+def get_media_dbs() -> list[str]:
+    """Find every numbered media shard under the active db_storage."""
+    paths = glob.glob(os.path.join(find_data_dir(), "message", "media_*.db"))
+    numbered = [path for path in paths if re.fullmatch(r"media_\d+\.db", os.path.basename(path))]
+    return sorted(numbered, key=lambda path: int(re.fullmatch(r"media_(\d+)\.db", os.path.basename(path)).group(1)))
+
+
 def get_media_db() -> str:
-    """Find media_0.db (voice/media BLOBs) under the active db_storage."""
+    """Return the first media shard for callers using the legacy singular API."""
     global _media_db_path
-    path = os.path.join(find_data_dir(), "message", "media_0.db")
-    if _media_db_path == path and os.path.exists(path):
-        return path
-    if os.path.exists(path):
-        _media_db_path = path
-        return path
-    raise FileNotFoundError("未找到 media_0.db")
+    if _media_db_path and os.path.exists(_media_db_path):
+        return _media_db_path
+    paths = get_media_dbs()
+    if paths:
+        _media_db_path = paths[0]
+        return paths[0]
+    raise FileNotFoundError("未找到 media_*.db")
 
 
 def load_contacts_from_db() -> dict[str, dict]:

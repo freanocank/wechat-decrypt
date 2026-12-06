@@ -68,14 +68,19 @@ def _fetch_blobs(server_ids: list[str]) -> dict[str, bytes]:
     sids = [str(s) for s in server_ids if s and str(s) != "0"]
     if not sids:
         return {}
-    media = db.get_media_db()
     out: dict[str, bytes] = {}
-    for i in range(0, len(sids), 400):
-        inlist = ",".join(sids[i:i + 400])
-        rows = db.query(media, f"SELECT svr_id, hex(voice_data) h FROM VoiceInfo WHERE svr_id IN ({inlist});")
-        for r in rows:
-            if r.get("h"):
-                out[str(r.get("svr_id", ""))] = bytes.fromhex(r["h"])
+    for media in db.get_media_dbs():
+        for i in range(0, len(sids), 400):
+            inlist = ",".join(sids[i:i + 400])
+            rows = db.query(media, f"SELECT svr_id, hex(voice_data) h FROM VoiceInfo WHERE svr_id IN ({inlist});")
+            for r in rows:
+                if not r.get("h"):
+                    continue
+                sid = str(r.get("svr_id", ""))
+                blob = bytes.fromhex(r["h"])
+                if sid in out and out[sid] != blob:
+                    raise ValueError(f"conflicting voice resources for server_id {sid}")
+                out[sid] = blob
     return out
 
 
