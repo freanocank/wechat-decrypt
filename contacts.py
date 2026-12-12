@@ -1,11 +1,12 @@
 """Contact name resolution — merges contact.db (auto) with contacts.json (override)."""
 import json
-import os
 
+import account_scope
 import config
 import db
 
 _merged_cache: dict[str, dict] | None = None
+_cache_scope = None
 
 
 def _build_merged() -> dict[str, dict]:
@@ -15,8 +16,9 @@ def _build_merged() -> dict[str, dict]:
     - nickname/remark from contacts.json take priority over contact.db
     - alias comes from contact.db (the current 微信号)
     """
-    global _merged_cache
-    if _merged_cache is not None:
+    global _merged_cache, _cache_scope
+    scope = db._data_dir_signature(), config.CONTACTS_FILE
+    if _merged_cache is not None and _cache_scope == scope:
         return _merged_cache
 
     # Base layer: contact.db
@@ -27,9 +29,10 @@ def _build_merged() -> dict[str, dict]:
         pass
 
     # Override layer: contacts.json
-    if os.path.exists(config.CONTACTS_FILE):
+    overrides_path = account_scope.private_state_file(config.CONTACTS_FILE)
+    if overrides_path.is_file():
         try:
-            with open(config.CONTACTS_FILE, "r", encoding="utf-8") as f:
+            with overrides_path.open(encoding="utf-8") as f:
                 overrides = json.load(f)
             for wxid, info in overrides.items():
                 if wxid not in merged:
@@ -43,6 +46,7 @@ def _build_merged() -> dict[str, dict]:
         except (json.JSONDecodeError, OSError):
             pass
 
+    _cache_scope = scope
     _merged_cache = merged
     return merged
 

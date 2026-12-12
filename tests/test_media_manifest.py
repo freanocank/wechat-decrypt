@@ -22,7 +22,7 @@ def packed(identifier):
 @pytest.fixture
 def indexed(win_backend, tmp_path, monkeypatch):
     import config, db, contacts
-    from conftest import SAMPLE_WXID, SAMPLE_TABLE
+    from conftest import SAMPLE_WXID, SAMPLE_TABLE, own_test_files
     contacts.invalidate_cache()
     storage = Path(db.find_data_dir())
     source = tmp_path / 'original' / storage.parent.name
@@ -42,6 +42,8 @@ def indexed(win_backend, tmp_path, monkeypatch):
         con.executemany('INSERT INTO dir2id VALUES (?)',
                         [(hashlib.md5(SAMPLE_WXID.encode()).hexdigest(),), ('2026-01',), ('../outside',)])
         con.execute('CREATE TABLE image_hardlink_info_v4(file_name TEXT,dir1 INTEGER,dir2 INTEGER)')
+
+    own_test_files(source.parent, source, source / "db_storage", resource, link_db)
 
     class Fixture:
         conversation = SAMPLE_WXID

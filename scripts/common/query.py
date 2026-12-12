@@ -182,7 +182,7 @@ def search(keyword: str, days: int = 30, limit: int = 50) -> dict:
                     f"FROM {_quoted_identifier(table)} m "
                     f"LEFT JOIN Name2Id n ON n.rowid = m.real_sender_id WHERE create_time > {since} "
                     f"AND create_time <= {scan_until} "
-                    "AND (((CAST(local_type AS INTEGER) & 65535) = 49) "
+                    "AND (((CAST(local_type AS INTEGER) & 65535) IN (34, 42, 43, 47, 48, 49, 50)) "
                     "OR hex(substr(message_content, 1, 4)) = '28B52FFD')"
                 )
             if not selects:
@@ -255,7 +255,7 @@ def summary(days: int = 3) -> dict:
                 f"FROM {_quoted_identifier(table)} m "
                 f"LEFT JOIN Name2Id n ON n.rowid = m.real_sender_id "
                 f"WHERE create_time > {since} "
-                f"AND ((CAST(local_type AS INTEGER) & 65535) IN (1, 49, 10000, 10002)) "
+                f"AND ((CAST(local_type AS INTEGER) & 65535) IN (1, 42, 48, 49, 50, 10000, 10002)) "
                 f"ORDER BY create_time DESC LIMIT 30;")
             text = [m for m in (_fmt_msg(r) for r in rows) if m["is_text"]]
             if text:
@@ -289,10 +289,10 @@ def system_events(event: str = "", days: int = 30, limit: int = 100) -> dict:
                 source = table.replace("'", "''")
                 selects.append(
                     f"SELECT '{source}' AS source_table, create_time, local_type, "
-                    f"real_sender_id, hex(message_content) AS message_hex "
-                    f"FROM {_quoted_identifier(table)} "
+                    f"real_sender_id, hex(message_content) AS message_hex, n.user_name AS sender_wxid "
+                    f"FROM {_quoted_identifier(table)} m LEFT JOIN Name2Id n ON n.rowid = m.real_sender_id "
                     f"WHERE create_time > {since} "
-                    f"AND ((CAST(local_type AS INTEGER) & 65535) IN (10000, 10002))"
+                    f"AND ((CAST(local_type AS INTEGER) & 65535) IN (50, 10000, 10002))"
                 )
             if not selects:
                 continue
@@ -426,6 +426,9 @@ def _searchable_text(row: dict) -> str:
             default_event="recall" if type_key == "10002" else "",
         )
         return " ".join((system["label"], system["event"], system["text"], content))
+    if type_key in appmsg.DIRECT_TYPES:
+        parsed = appmsg.parse_direct_message(type_key, content)
+        return f"{parsed['label']} {parsed['summary']}"
     if type_key == "49":
         parsed = appmsg.parse_app_message(content, row.get("local_type", ""))
         return " ".join(
@@ -460,9 +463,22 @@ def _fmt_msg(row: dict) -> dict:
     # Name2Id row IDs are local to a shard; only wxids are portable.
     sender = row.get("sender_wxid")
     direction = "[未知]" if not sender else "[我]" if sender == db.get_my_wxid() else "[对方]"
+    if type_key in appmsg.DIRECT_TYPES:
+        direct = appmsg.parse_direct_message(type_key, content)
+        return {
+            "time": message.format_time(ts), "_ts": ts_int, "direction": direction,
+            "type": direct["label"], "event": "call" if type_key == "50" else None,
+            "content": f"[{direct['label']}] {direct['summary']}".rstrip(),
+            "is_text": bool(direct["summary"]), "is_system": False,
+            "details": direct["details"],
+        }
     if type_key == "49":
         app = appmsg.parse_app_message(content, row.get("local_type", ""))
-        details = app["summary"].replace("\n", " ")[:500]
+        details = app["summary"].replace("\n", " ")
+        if app.get("forwarded_items"):
+            details += "\n" + "\n".join(appmsg.format_forwarded_item(i) for i in app["forwarded_items"])
+        if len(details) > 500:
+            details = details[:500] + "…"
         display = f"[{app['label']}]" + (f" {details}" if details else "")
         return {
             "time": message.format_time(ts),
@@ -475,7 +491,8 @@ def _fmt_msg(row: dict) -> dict:
             "is_system": False,
             "app": app,
         }
-    is_text = type_key == "1" and not content.startswith("<")
+    # Literal markup (for example a game string starting with <color>) is valid text.
+    is_text = type_key == "1"
     return {
         "time": message.format_time(ts), "_ts": ts_int,
         "direction": direction,
@@ -560,15 +577,32 @@ def main():
     base = argparse.ArgumentParser(add_help=False)
     base.add_argument("--json", action="store_true", help="结构化 JSON 输出")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("list", parents=[base]); p.add_argument('-n', '--limit', type=int); p.add_argument('--offset', type=int, default=0)
-    p = sub.add_parser("read", parents=[base]); p.add_argument("contact"); p.add_argument("-n", "--limit", type=int, default=50); p.add_argument("-d", "--days", type=int, default=7)
-    p = sub.add_parser("search", parents=[base]); p.add_argument("keyword"); p.add_argument("-d", "--days", type=int, default=30); p.add_argument("-n", "--limit", type=int, default=50)
-    p = sub.add_parser("recent", parents=[base]); p.add_argument("-d", "--days", type=int, default=3); p.add_argument("-n", "--limit", type=int, default=100)
-    p = sub.add_parser("summary", parents=[base]); p.add_argument("-d", "--days", type=int, default=3)
-    p = sub.add_parser("events", parents=[base]); p.add_argument("-e", "--event", default=""); p.add_argument("-d", "--days", type=int, default=30); p.add_argument("-n", "--limit", type=int, default=100)
-    p = sub.add_parser("stats", parents=[base]); p.add_argument("-d", "--days", type=int, default=30)
-    p = sub.add_parser("media", parents=[base]); p.add_argument("-o", "--out", default="")
-    p = sub.add_parser("openfile", parents=[base]); p.add_argument("name")
+    p = sub.add_parser("list", parents=[base])
+    p.add_argument('-n', '--limit', type=int)
+    p.add_argument('--offset', type=int, default=0)
+    p = sub.add_parser("read", parents=[base])
+    p.add_argument("contact")
+    p.add_argument("-n", "--limit", type=int, default=50)
+    p.add_argument("-d", "--days", type=int, default=7)
+    p = sub.add_parser("search", parents=[base])
+    p.add_argument("keyword")
+    p.add_argument("-d", "--days", type=int, default=30)
+    p.add_argument("-n", "--limit", type=int, default=50)
+    p = sub.add_parser("recent", parents=[base])
+    p.add_argument("-d", "--days", type=int, default=3)
+    p.add_argument("-n", "--limit", type=int, default=100)
+    p = sub.add_parser("summary", parents=[base])
+    p.add_argument("-d", "--days", type=int, default=3)
+    p = sub.add_parser("events", parents=[base])
+    p.add_argument("-e", "--event", default="")
+    p.add_argument("-d", "--days", type=int, default=30)
+    p.add_argument("-n", "--limit", type=int, default=100)
+    p = sub.add_parser("stats", parents=[base])
+    p.add_argument("-d", "--days", type=int, default=30)
+    p = sub.add_parser("media", parents=[base])
+    p.add_argument("-o", "--out", default="")
+    p = sub.add_parser("openfile", parents=[base])
+    p.add_argument("name")
     a = ap.parse_args()
     if a.cmd == "list":
         if a.limit is not None or a.offset:

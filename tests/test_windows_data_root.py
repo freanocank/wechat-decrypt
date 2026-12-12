@@ -19,6 +19,8 @@ def test_override_is_shared_by_query_extraction_and_decryption(monkeypatch, tmp_
     message = storage / 'message' / 'message_0.db'
     message.parent.mkdir(parents=True)
     message.write_bytes(b'synthetic')
+    from conftest import own_test_files
+    own_test_files(root, storage.parent, storage, message)
     with monkeypatch.context() as patch:
         patch.setenv('WECHAT_DATA_ROOT', str(root))
         patch.setattr(platform, 'system', lambda: 'Windows')

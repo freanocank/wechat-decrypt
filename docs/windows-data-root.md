@@ -1,16 +1,13 @@
 # Moved Windows data directories
 
-If WeChat's `xwechat_files` directory lives outside Documents, set its parent
-account root before extracting, decrypting, running the doctor, or querying:
+If you moved `xwechat_files` outside Documents, set `WECHAT_DATA_ROOT` to its new location. This directory contains the account folders, each with a `db_storage` directory. Set `WECHAT_ACCOUNT` to the exact folder name of your authorized account.
 
 ```powershell
 $env:WECHAT_DATA_ROOT = 'D:\WeChat\xwechat_files'
-& .venv\Scripts\python.exe scripts\windows\extract_raw_key.py
-& .venv\Scripts\python.exe scripts\windows\decrypt_all.py
-& .venv\Scripts\python.exe scripts\common\doctor.py --json
+$env:WECHAT_ACCOUNT = 'example_account'
+& .\.venv\Scripts\python.exe scripts\common\doctor.py --json
 ```
 
-This directory contains the account folders, each with a `db_storage` directory.
-All Windows discovery paths honor the same override. An explicit missing override
-does not fall back to another account under Documents. Without an override the
-existing Documents discovery behavior is preserved.
+Replace both example values with your own. An explicit missing directory or account stops the lookup. The tool will not search for a substitute in Documents.
+
+For an existing plaintext mirror, use `WECHAT_DECRYPTED_DIR` to select the real parent of its account folders. This enables read-only queries and disables refresh while the override is set. Original media still come from `WECHAT_DATA_ROOT`. See [Windows setup](../references/windows.md).

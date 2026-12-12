@@ -1,14 +1,14 @@
-# wechat-decrypt
+# WeChat Data Export
 
-[![tests](https://github.com/tzwkb/wechat-decrypt/actions/workflows/tests.yml/badge.svg)](https://github.com/tzwkb/wechat-decrypt/actions/workflows/tests.yml)
+[![tests](https://github.com/freanocank/wechat-decrypt/actions/workflows/tests.yml/badge.svg)](https://github.com/freanocank/wechat-decrypt/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 
 English | [中文](README_ZH.md)
 
-A local-first [Codex Skill](https://developers.openai.com/codex/skills) for reading, searching, summarizing, exporting, and transcribing WeChat 4.x history on macOS and Windows. The command-line core also works without MCP; the bundled server provides an optional [Codex MCP](https://developers.openai.com/codex/mcp) facade.
+Search, transcribe and export your authorized WeChat 4.x chat history on macOS and Windows. Choose which pictures and videos to include in an offline HTML archive. Use the CLI directly or connect the optional [MCP server](https://developers.openai.com/codex/mcp) and [Codex skill](https://developers.openai.com/codex/skills).
 
-Use it only with local data you own or are authorized to access.
+This independent project is unaffiliated with Tencent. It includes local database decryption and components that access client key material. See [access and data handling](SECURITY.md).
 
 ## What it does
 
@@ -16,10 +16,10 @@ Use it only with local data you own or are authorized to access.
 - Reads, searches, summarizes, and measures messages across multiple database shards.
 - Classifies pats, recalls, group/friend changes, red packets, payments, calls, pins, and unknown system events.
 - Parses music, video links, Channels/live streams, mini programs, files, quotes, and unknown share cards while preserving titles, descriptions, sources, and URLs.
+- Shows shared names and places, call status, voice and video durations, sticker descriptions, and immediate entries in merged chats when available.
 - Exports a contact and date range without an artificial message-count cap.
 - Transcribes locally downloaded SILK voice messages with Whisper.
 - Diagnoses the installation without exposing raw keys.
-- Supports verified macOS and Windows key/decryption flows.
 
 ```text
 macOS:  encrypted WeChat DB ── raw key ── SQLCipher read-only ─┐
@@ -42,28 +42,13 @@ Setup creates an isolated `.venv`, installs SQLCipher and Python dependencies, l
 
 Core setup stays lightweight. Install the optional local voice stack only when needed with `bash setup.sh --with-voice`; this installs sizeable ML libraries but not the approximately 3 GB model.
 
-First-time key extraction requires temporary ad-hoc signing:
-
-```bash
-sudo codesign --force --deep --sign - /Applications/WeChat.app
-bash scripts/macos/extract_key.sh
-```
-
-The script closes WeChat, opens it through Frida, and waits for QR login. After the key is captured, reinstall WeChat from the App Store or official site to restore Tencent's signature. See [the macOS guide](references/macos.md) before extracting.
+Select `WECHAT_ACCOUNT` for multiple accounts. See [macOS access](references/macos.md).
 
 ### Windows
 
-```powershell
-powershell -File setup.ps1
-$Python = ".\.venv\Scripts\python.exe"
-& $Python scripts\windows\extract_raw_key.py
-& $Python scripts\windows\decrypt_all.py
-& $Python scripts\common\doctor.py --json
-```
+Run `powershell -File setup.ps1`. Set `WECHAT_ACCOUNT` to the selected account directory name and check the installation with `.venv\Scripts\python.exe scripts\common\doctor.py --json`.
 
-The extractor closes WeChat and asks you to restart it manually from the visible desktop. `decrypt_all.py` then creates a private local plaintext mirror used by the read-only query layer. See [the Windows guide](references/windows.md).
-
-For an existing user-skill junction that points elsewhere, use `powershell -File setup.ps1 -Upgrade`. Private files are copied only when missing; an existing `decrypted/` mirror is linked rather than duplicated.
+If the skill points to another checkout, verify the old location before switching with `powershell -File setup.ps1 -Upgrade`. Existing mirrors stay in place. Select one for read-only queries with `WECHAT_DECRYPTED_DIR`. See [Windows setup](references/windows.md) and [moved data directories](docs/windows-data-root.md).
 
 Install the optional Windows voice stack with `powershell -File setup.ps1 -WithVoice`. Ordinary query and export do not require it.
 
@@ -121,7 +106,11 @@ explicit status. See the [media-manifest guide](docs/media-manifest-proposal.md)
 .venv/bin/python scripts/common/export_chat.py "Alice" --year 2026 -o ~/Desktop/alice-2026.txt
 .venv/bin/python scripts/common/export_chat.py "Alice" --start 2026-01-01 --end 2026-06-30
 .venv/bin/python scripts/common/export_chat.py "Alice" --year 2026 --with-media --no-transcribe -o alice.html
+.venv/bin/python scripts/common/export_chat.py "Project" --start 2026-12-11 --end 2026-12-12 --format rich-html --no-transcribe -o chat.html
+.venv/bin/python scripts/common/export_chat.py "Project" --start 2026-12-11 --end 2026-12-12 --media all --media-sender "Alice" --media-max-mb 20 --single-file --no-transcribe -o review.html
 ```
+
+Use `rich-html` for an offline view grouped by date with separate quotes and forwarded messages. Choose `--media images`, `videos` or `all` for readable local assets. Add `--single-file` to embed them in HTML, or keep the linked manifest and assets with the page. Use `--format json -o chat.json` for structured records and attachment IDs. Use `--media-map` to specify saved originals including images and videos within a merged forward. See [filters and offline video support](references/export-transcription.md#choose-pictures-and-videos).
 
 If the platform's Whisper large-v3 model is already cached, voice transcription is automatic. Otherwise ordinary export leaves `[Audio]` and does not download a model. Use `--transcribe` only after approving the approximately 3 GB first download, or `--no-transcribe` to disable transcription. See [the export and transcription guide](references/export-transcription.md).
 
@@ -130,7 +119,7 @@ If the platform's Whisper large-v3 model is already cached, voice transcription 
 - Query backends open databases read-only; SQLite writes are blocked with `query_only`.
 - Raw keys are validated, stored with private permissions, ignored by Git, and never echoed by extractors or diagnostics.
 - Plaintext databases, exports, derived-key caches, and voice caches use private permissions where supported.
-- The project does not upload chat data or use a cloud transcription service.
+- Transcription runs locally. MCP results may reach host logs or cloud models. All tools are registered by default. Set `WECHAT_MCP_MODE=off` in the server environment and restart the service to disable them.
 - `key.txt`, `key_windows.txt`, `decrypted/`, `all_keys.json`, `contacts.json`, and `voice_cache.json` must never be committed.
 
 ## Development
@@ -148,11 +137,11 @@ Real-data checks are documented in [e2e/README.md](e2e/README.md). The Skill ent
 
 ## Contributors and acknowledgments
 
-Thanks to all [code contributors](https://github.com/tzwkb/wechat-decrypt/graphs/contributors) and everyone who helps through issue reports and design proposals. Contributions include:
+Thanks to all [code contributors](https://github.com/freanocank/wechat-decrypt/graphs/contributors) and everyone who helps through issue reports and design proposals. Contributions include:
 
-- [@Allen-CDA](https://github.com/Allen-CDA) diagnosed the Windows WeChat 4.1.12.55 key-extraction failure and provided multi-entry SHA-512 hook and process-detection improvement suggestions ([#1](https://github.com/tzwkb/wechat-decrypt/issues/1)).
-- [@Lee-Juntong](https://github.com/Lee-Juntong) contributed complete-text preservation, query validation and streaming, chat-list pagination, relocated Windows data and attachment paths, SQLCipher page authentication, and committed-WAL snapshots ([#7](https://github.com/tzwkb/wechat-decrypt/pull/7), [#8](https://github.com/tzwkb/wechat-decrypt/pull/8), [#9](https://github.com/tzwkb/wechat-decrypt/pull/9), [#10](https://github.com/tzwkb/wechat-decrypt/pull/10), [#11](https://github.com/tzwkb/wechat-decrypt/pull/11), [#12](https://github.com/tzwkb/wechat-decrypt/pull/12), [#13](https://github.com/tzwkb/wechat-decrypt/pull/13), [#14](https://github.com/tzwkb/wechat-decrypt/pull/14)).
-- [@ShiTan-677](https://github.com/ShiTan-677) contributed per-shard sender resolution, unambiguous contact selection, and collision-safe attachment export ([#3](https://github.com/tzwkb/wechat-decrypt/pull/3), [#4](https://github.com/tzwkb/wechat-decrypt/pull/4), [#5](https://github.com/tzwkb/wechat-decrypt/pull/5)), and proposed per-message local media manifests and transcript image links ([#6](https://github.com/tzwkb/wechat-decrypt/issues/6)).
+- [@Allen-CDA](https://github.com/Allen-CDA) diagnosed the Windows WeChat 4.1.12.55 key-extraction failure and provided multi-entry SHA-512 hook and process-detection improvement suggestions ([#1](https://github.com/freanocank/wechat-decrypt/issues/1)).
+- [@Lee-Juntong](https://github.com/Lee-Juntong) contributed complete-text preservation, query validation and streaming, chat-list pagination, relocated Windows data and attachment paths, SQLCipher page authentication, and committed-WAL snapshots ([#7](https://github.com/freanocank/wechat-decrypt/pull/7), [#8](https://github.com/freanocank/wechat-decrypt/pull/8), [#9](https://github.com/freanocank/wechat-decrypt/pull/9), [#10](https://github.com/freanocank/wechat-decrypt/pull/10), [#11](https://github.com/freanocank/wechat-decrypt/pull/11), [#12](https://github.com/freanocank/wechat-decrypt/pull/12), [#13](https://github.com/freanocank/wechat-decrypt/pull/13), [#14](https://github.com/freanocank/wechat-decrypt/pull/14)).
+- [@ShiTan-677](https://github.com/ShiTan-677) contributed per-shard sender resolution, unambiguous contact selection, and collision-safe attachment export ([#3](https://github.com/freanocank/wechat-decrypt/pull/3), [#4](https://github.com/freanocank/wechat-decrypt/pull/4), [#5](https://github.com/freanocank/wechat-decrypt/pull/5)), and proposed per-message local media manifests and transcript image links ([#6](https://github.com/freanocank/wechat-decrypt/issues/6)).
 
 ## License
 

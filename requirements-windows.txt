@@ -3,3 +3,4 @@ frida==17.2.17; python_version < "3.11"
 frida>=17,<18; python_version >= "3.11"
 pycryptodome
 zstandard
+pywin32>=308; sys_platform == "win32"

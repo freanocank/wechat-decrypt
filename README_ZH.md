@@ -1,14 +1,14 @@
-# wechat-decrypt
+# WeChat Data Export
 
-[![tests](https://github.com/tzwkb/wechat-decrypt/actions/workflows/tests.yml/badge.svg)](https://github.com/tzwkb/wechat-decrypt/actions/workflows/tests.yml)
+[![tests](https://github.com/freanocank/wechat-decrypt/actions/workflows/tests.yml/badge.svg)](https://github.com/freanocank/wechat-decrypt/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 
 [English](README.md) | 中文
 
-一个本地优先的 [Codex Skill](https://developers.openai.com/codex/skills)：在 macOS 和 Windows 上读取、搜索、总结、导出并转写 WeChat 4.x 聊天记录。命令行核心不依赖 MCP；随附服务提供可选的 [Codex MCP](https://developers.openai.com/codex/mcp) 门面。
+在 macOS 和 Windows 本机检索、转写和导出本人有权访问的微信 4.x 聊天记录。可选择图片和视频嵌入离线 HTML。支持独立命令行、[Codex Skill](https://developers.openai.com/codex/skills) 和可选的 [MCP 服务](https://developers.openai.com/codex/mcp)。
 
-仅用于你本人拥有或获授权访问的本地数据。
+本项目由第三方独立维护，与腾讯无隶属关系。代码包含本地数据库解密和客户端密钥读取组件。详见[安全与授权说明](SECURITY.md)。
 
 ## 能力
 
@@ -16,10 +16,10 @@
 - 跨多个数据库分片读取、搜索、总结和统计消息。
 - 识别拍一拍、撤回、群/好友变更、红包、转账、通话、置顶及未知系统事件。
 - 解析音乐、视频链接、视频号/直播、小程序、文件、引用及未知分享卡片，保留标题、描述、来源和 URL。
+- 名片显示昵称，位置显示地名和地址，通话显示状态。语音、视频和表情有对应信息时显示时长或说明。合并转发可展开首层文字、图片、语音、视频、链接、位置和文件。
 - 按联系人和日期范围完整导出，不设人为条数上限。
 - 用 Whisper 转写已经下载到本地的 SILK 语音。
 - 自检安装状态，但不暴露 raw key。
-- 提供已验证的 macOS 与 Windows 密钥/解密流程。
 
 ```text
 macOS:  微信加密库 ── raw key ── SQLCipher 只读 ───────┐
@@ -42,30 +42,15 @@ bash setup.sh
 
 普通安装保持轻量。仅在需要本地语音转写时执行 `bash setup.sh --with-voice`；它会安装较大的 ML 运行库，但不会下载约 3 GB 的模型。
 
-首次提取密钥需要临时 ad-hoc 重签名：
-
-```bash
-sudo codesign --force --deep --sign - /Applications/WeChat.app
-bash scripts/macos/extract_key.sh
-```
-
-脚本会关闭微信，通过 Frida 启动并等待扫码登录。成功后，从 App Store 或微信官网重装微信，恢复腾讯官方签名。提取前先读 [macOS 指南](references/macos.md)。
+多账号需指定 `WECHAT_ACCOUNT`，请参阅 [macOS 指南](references/macos.md)。
 
 ### Windows
 
-```powershell
-powershell -File setup.ps1
-$Python = ".\.venv\Scripts\python.exe"
-& $Python scripts\windows\extract_raw_key.py
-& $Python scripts\windows\decrypt_all.py
-& $Python scripts\common\doctor.py --json
-```
+运行 `powershell -File setup.ps1` 安装。将 `WECHAT_ACCOUNT` 设为目标账号目录名，再运行 `.venv\Scripts\python.exe scripts\common\doctor.py --json` 自检。
 
-提取器会关闭微信，并要求你从可见桌面手动重启。随后 `decrypt_all.py` 创建私有的本地明文镜像，查询层只读访问它。详见 [Windows 指南](references/windows.md)。
+如果 Skill 已指向另一份代码，核对旧路径后可用 `powershell -File setup.ps1 -Upgrade` 切换。旧镜像保留在原处，可通过 `WECHAT_DECRYPTED_DIR` 只读查询。详见 [Windows 指南](references/windows.md)和[移动数据目录](docs/windows-data-root.md)。
 
-已有用户 Skill junction 指向其他目录时，使用 `powershell -File setup.ps1 -Upgrade`。私有文件仅在目标缺失时复制；现有 `decrypted/` 明文镜像会建立目录链接，不重复复制。
-
-Windows 可用 `powershell -File setup.ps1 -WithVoice` 安装可选语音栈；普通查询和导出不依赖它。
+语音组件按需通过 `powershell -File setup.ps1 -WithVoice` 安装。查询与普通导出不依赖语音组件。
 
 ## 查询
 
@@ -116,7 +101,13 @@ TXT 显示相对路径，`.md` 和 `.html` 可预览支持的本地图片；缺�
 .venv/bin/python scripts/common/export_chat.py "张三" --year 2026 -o ~/Desktop/zhangsan-2026.txt
 .venv/bin/python scripts/common/export_chat.py "张三" --start 2026-01-01 --end 2026-06-30
 .venv/bin/python scripts/common/export_chat.py "张三" --year 2026 --with-media --no-transcribe -o zhangsan.html
+.venv/bin/python scripts/common/export_chat.py "项目群" --start 2026-12-11 --end 2026-12-12 --format rich-html --no-transcribe -o chat.html
+.venv/bin/python scripts/common/export_chat.py "项目群" --start 2026-12-11 --end 2026-12-12 --media all --media-sender "陈宁" --media-max-mb 20 --single-file --no-transcribe -o review.html
 ```
+
+`rich-html` 按日期分组，区分当前回复和引用原文。用 `--media images`、`videos` 或 `all` 选择本地可确认的图片、视频或两者。加 `--single-file` 把选中原件嵌入一个 HTML，视频点开播放。省略时需带上资源目录和清单。按发送者、日期、消息或附件 ID、单个文件大小筛选媒体时，聊天文字全部保留。
+
+先用 `--format json -o chat.json` 查看附件 ID。可通过 `--media-map` 手动指定已保存的原件，包括合并转发首层的图片和视频。仅给映射时只导出列出的文件，另加 `--media all` 会自动匹配其他直接发送的媒体。没有匹配到、加密或无法读取的原件会保留占位。详见[选择图片和视频](references/export-transcription.md#choose-pictures-and-videos)。
 
 平台对应的 Whisper large-v3 模型已缓存时，语音默认自动转写；模型不在时，普通导出保留 `[Audio]`，不会自行下载。只有确认约 3 GB 的首次下载后才使用 `--transcribe`；用 `--no-transcribe` 可明确关闭。详见 [导出与转写指南](references/export-transcription.md)。
 
@@ -125,7 +116,7 @@ TXT 显示相对路径，`.md` 和 `.html` 可预览支持的本地图片；缺�
 - 查询后端始终只读打开数据库；SQLite 额外启用 `query_only`。
 - Raw key 会校验格式、以私有权限保存、被 Git 忽略，提取器和自检均不回显。
 - 明文数据库、导出、派生密钥缓存和语音缓存尽可能使用私有权限。
-- 项目不上传聊天数据，也不调用云端语音转写服务。
+- 语音在本地转写。MCP 返回值可能进入宿主日志或云端模型。默认启用全部工具，在服务环境中设置 `WECHAT_MCP_MODE=off` 并重启服务可关闭这些工具。
 - 严禁提交 `key.txt`、`key_windows.txt`、`decrypted/`、`all_keys.json`、`contacts.json`、`voice_cache.json`。
 
 ## 开发
@@ -143,11 +134,11 @@ bash -n setup.sh scripts/macos/extract_key.sh
 
 ## 贡献与致谢
 
-感谢所有[代码贡献者](https://github.com/tzwkb/wechat-decrypt/graphs/contributors)，也感谢通过问题报告和方案建议帮助改进项目的贡献者。具体贡献包括：
+感谢所有[代码贡献者](https://github.com/freanocank/wechat-decrypt/graphs/contributors)，也感谢通过问题报告和方案建议帮助改进项目的贡献者。具体贡献包括：
 
-- [@Allen-CDA](https://github.com/Allen-CDA)：诊断 Windows 微信 4.1.12.55 密钥提取失败问题，并提供多 SHA-512 入口挂钩与进程检测优化建议（[#1](https://github.com/tzwkb/wechat-decrypt/issues/1)）。
-- [@Lee-Juntong](https://github.com/Lee-Juntong)：贡献完整文本保留、查询参数校验与流式读取、会话列表分页、Windows 自定义数据目录与附件定位、SQLCipher 逐页认证及已提交 WAL 快照支持（[#7](https://github.com/tzwkb/wechat-decrypt/pull/7)、[#8](https://github.com/tzwkb/wechat-decrypt/pull/8)、[#9](https://github.com/tzwkb/wechat-decrypt/pull/9)、[#10](https://github.com/tzwkb/wechat-decrypt/pull/10)、[#11](https://github.com/tzwkb/wechat-decrypt/pull/11)、[#12](https://github.com/tzwkb/wechat-decrypt/pull/12)、[#13](https://github.com/tzwkb/wechat-decrypt/pull/13)、[#14](https://github.com/tzwkb/wechat-decrypt/pull/14)）。
-- [@ShiTan-677](https://github.com/ShiTan-677)：贡献按数据库分片解析发送者、联系人唯一匹配与附件导出防覆盖修复（[#3](https://github.com/tzwkb/wechat-decrypt/pull/3)、[#4](https://github.com/tzwkb/wechat-decrypt/pull/4)、[#5](https://github.com/tzwkb/wechat-decrypt/pull/5)），并提出逐消息本地媒体清单与聊天导出图片关联方案（[#6](https://github.com/tzwkb/wechat-decrypt/issues/6)）。
+- [@Allen-CDA](https://github.com/Allen-CDA)：诊断 Windows 微信 4.1.12.55 密钥提取失败问题，并提供多 SHA-512 入口挂钩与进程检测优化建议（[#1](https://github.com/freanocank/wechat-decrypt/issues/1)）。
+- [@Lee-Juntong](https://github.com/Lee-Juntong)：贡献完整文本保留、查询参数校验与流式读取、会话列表分页、Windows 自定义数据目录与附件定位、SQLCipher 逐页认证及已提交 WAL 快照支持（[#7](https://github.com/freanocank/wechat-decrypt/pull/7)、[#8](https://github.com/freanocank/wechat-decrypt/pull/8)、[#9](https://github.com/freanocank/wechat-decrypt/pull/9)、[#10](https://github.com/freanocank/wechat-decrypt/pull/10)、[#11](https://github.com/freanocank/wechat-decrypt/pull/11)、[#12](https://github.com/freanocank/wechat-decrypt/pull/12)、[#13](https://github.com/freanocank/wechat-decrypt/pull/13)、[#14](https://github.com/freanocank/wechat-decrypt/pull/14)）。
+- [@ShiTan-677](https://github.com/ShiTan-677)：贡献按数据库分片解析发送者、联系人唯一匹配与附件导出防覆盖修复（[#3](https://github.com/freanocank/wechat-decrypt/pull/3)、[#4](https://github.com/freanocank/wechat-decrypt/pull/4)、[#5](https://github.com/freanocank/wechat-decrypt/pull/5)），并提出逐消息本地媒体清单与聊天导出图片关联方案（[#6](https://github.com/freanocank/wechat-decrypt/issues/6)）。
 
 ## License
 

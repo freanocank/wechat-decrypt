@@ -7,7 +7,7 @@ import pytest
 
 
 def _sender_fixture(root):
-    from conftest import SAMPLE_TABLE, SAMPLE_WXID
+    from conftest import SAMPLE_TABLE, SAMPLE_WXID, own_test_files
 
     owner = 'wxid_test001'
     storage = Path(root) / 'wxid_test001_a2f4/db_storage/message'
@@ -28,6 +28,7 @@ def _sender_fixture(root):
                     'local_type INTEGER,real_sender_id INTEGER,message_content TEXT)')
         con.executemany(f'INSERT INTO {SAMPLE_TABLE} VALUES (?,?,?,1,?,?)', [
             (1,2001,now-20,2,'direction-self-1'),(2,2002,now-10,1,'direction-peer-1')])
+    own_test_files(storage / 'message_1.db')
 
 
 @pytest.mark.parametrize('operation', ['read', 'search', 'search-compressed', 'recent', 'summary'])

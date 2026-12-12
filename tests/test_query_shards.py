@@ -2,6 +2,8 @@ import os
 import sqlite3
 import time
 
+from conftest import own_test_files
+
 
 def _add_second_shard(decrypted_dir, table, timestamps):
     path = os.path.join(
@@ -26,6 +28,7 @@ def _add_second_shard(decrypted_dir, table, timestamps):
         )
     con.commit()
     con.close()
+    own_test_files(path)
 
 
 def _set_first_shard_times(decrypted_dir, table, timestamps):

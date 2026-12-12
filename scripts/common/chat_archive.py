@@ -1,36 +1,45 @@
-"""Create a private, offline WeChat export with explicitly supplied images."""
+"""Create a private, offline WeChat export with selected local pictures and videos."""
 
+import json
+import shutil
+from contextlib import nullcontext
 from datetime import datetime
 from hashlib import sha256
 from html import escape
-import json
-import os
 from pathlib import Path
-import shutil
-import stat
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.parse import quote
 from uuid import uuid4
 
 import appmsg
 import contacts
-from media_manifest import _image_suffix, write_manifest
 import message
-
+from archive_sources import stage_direct_media
+from media_manifest import write_manifest
+from media_selection import (
+    MediaSelection,
+    load_media_map,  # noqa: F401  (public compatibility import)
+    media_markup,
+    stage_media,
+)
 
 _MESSAGES = {
     "1": "text",
     "3": "image",
-    "34": "audio",
-    "43": "video",
-    "47": "sticker",
+    **{code: kind for code, (kind, _) in appmsg.DIRECT_TYPES.items()},
     "10000": "system",
     "10002": "system",
+}
+_LABELS = {
+    **{kind: label for kind, label in appmsg.APP_MESSAGE_TYPES.values()},
+    **{kind: label for kind, label in appmsg.DIRECT_TYPES.values()},
+    "image": "图片", "system": "系统消息", "unknown": "未识别消息", "app_message": "分享卡片",
 }
 _ATTACHMENT_LABELS = {
     "missing": "未找到图片",
     "ambiguous": "匹配到多个候选图片",
     "unreadable": "无法读取图片",
+    "excluded": "未选入图片",
 }
 
 
@@ -88,10 +97,10 @@ def _sender(account, row, kind):
     return {"id": sender_id, "name": "未识别发送者"}
 
 
-def _attachment(message_id, source, item=None):
+def _attachment(message_id, source, item=None, *, kind="image"):
     record_index = item["record_index"] if item is not None else None
     slot_id = _id("attachment", message_id, source, record_index)
-    attachment = {"id": slot_id, "kind": "image", "source": source, "status": "missing"}
+    attachment = {"id": slot_id, "kind": kind, "source": source, "status": "missing"}
     if item is not None:
         attachment.update({field: item[field] for field in ("record_index", "sender_name", "source_time")})
     return attachment
@@ -133,10 +142,11 @@ def _record(account, row, message_id, voice_map, is_group):
     if kind == "image":
         result["attachments"].append(_attachment(message_id, "direct"))
         return result
+    if kind == "video":
+        result["attachments"].append(_attachment(message_id, "direct", kind="video"))
     if kind == "audio":
         result["body"] = voice_map.get(str(row.get("server_id")), "")
-        return result
-    if kind not in {"text", "system"} and type_code != "49":
+    if kind == "unknown" and type_code != "49":
         return result
 
     try:
@@ -151,7 +161,15 @@ def _record(account, row, message_id, voice_map, is_group):
             if body.startswith(prefix):
                 body = body[len(prefix):]
                 break
-    if kind == "system":
+    if type_code in appmsg.DIRECT_TYPES:
+        direct = appmsg.parse_direct_message(type_code, body)
+        if direct["details"]:
+            result["details"] = direct["details"]
+        if kind not in {"audio", "video"}:
+            result["body"] = direct["summary"]
+        if kind == "call":
+            result["event"] = "call"
+    elif kind == "system":
         system = message.parse_system_message(body, default_event="recall" if type_code == "10002" else "")
         result.update(body=system["text"], event=system["event"])
     elif type_code == "49":
@@ -160,179 +178,220 @@ def _record(account, row, message_id, voice_map, is_group):
         if parsed["kind"] == "quote":
             result["quote"] = {"sender_name": _quote_name(body), "body": parsed["quoted_content"]}
         if parsed["kind"] == "chat_history":
-            items = appmsg.read_forwarded_items(body)
+            items = parsed["forwarded_items"]
             for item in items:
                 name = item["sender_name"]
                 item["sender_name"] = _visible_name(name) or _resolved_name(name)
             result["forwarded_items"] = items
             result["attachments"].extend(
-                _attachment(message_id, "forwarded", item)
-                for item in items if item["type"] == "image"
+                _attachment(message_id, "forwarded", item, kind=media_kind)
+                for media_kind in ("image", "video") for item in items if item["type"] == media_kind
             )
         if parsed["kind"] not in {"quote", "chat_history"}:
             result["body"] = parsed["summary"] or parsed["label"]
+        if parsed["kind"] == "file":
+            result["details"] = {k: parsed[k] for k in ("file_name", "file_ext", "file_size") if parsed[k]}
+            extension = (parsed["file_ext"] or Path(parsed["file_name"] or "").suffix).lstrip(".").lower()
+            if extension in {"mp4", "m4v", "webm", "jpg", "jpeg", "png", "gif", "webp"}:
+                media_kind = "video" if extension in {"mp4", "m4v", "webm"} else "image"
+                result["attachments"].append(_attachment(message_id, "file", kind=media_kind))
     else:
         result["body"] = body
     return result
 
 
-def load_media_map(path):
-    if path is None:
-        return {}
-    data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_json_object)
-    if not isinstance(data, dict):
-        raise ValueError("图片映射必须是附件 ID 到图片路径的 JSON 对象")
-    mapping = {}
-    for slot_id, paths in data.items():
-        paths = paths if isinstance(paths, list) else [paths]
-        if not paths or any(not isinstance(item, str) or not item.strip() for item in paths):
-            raise ValueError("图片映射的值必须是路径字符串或非空路径数组")
-        mapping[slot_id] = tuple(dict.fromkeys(path.parent / Path(item).expanduser() for item in paths))
-    return mapping
-
-
-def _unique_json_object(pairs):
-    data = dict(pairs)
-    if len(data) != len(pairs):
-        raise ValueError("图片映射包含重复的附件 ID")
-    return data
-
-
-def _copy_image(source, asset_dir, slot_id):
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
-    try:
-        if not stat.S_ISREG(source.lstat().st_mode):
-            return {"status": "unreadable", "reason": "not_regular_file"}
-        fd = os.open(source, flags)
-    except FileNotFoundError:
-        return {"status": "missing", "reason": "mapped_file_missing"}
-    except (OSError, ValueError):
-        return {"status": "unreadable", "reason": "mapped_file_unreadable"}
-    with os.fdopen(fd, "rb") as handle:
-        try:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                return {"status": "unreadable", "reason": "not_regular_file"}
-            suffix = _image_suffix(handle.read(12))
-            handle.seek(0)
-        except OSError:
-            return {"status": "unreadable", "reason": "mapped_file_unreadable"}
-        if not suffix:
-            return {"status": "unreadable", "reason": "unsupported_image_format"}
-        asset_dir.mkdir(mode=0o700, exist_ok=True)
-        dest = asset_dir / f"{slot_id}{suffix}"
-        dest_fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
-        with os.fdopen(dest_fd, "wb") as output:
-            shutil.copyfileobj(handle, output)
-    return {"status": "resolved", "path": (Path(asset_dir.name) / dest.name).as_posix()}
-
-
-def _write_private(path, content):
+def _write_private(path, parts):
     temporary = None
     try:
         with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
             temporary = Path(handle.name)
-            handle.write(content)
+            handle.writelines(parts)
         temporary.replace(path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
 
 
-def write_archive(archive, output, export_format, media_map):
-    export_id = uuid4().hex[:12]
-    asset_dir = output.with_name(f"{output.stem}.assets-{export_id}")
-    manifest_path = output.with_name(f"{output.stem}.media-{export_id}.json")
-    manifest_rows = []
+def _prepare_media(archive, media_map, directory, selection, raw_rows, conversation):
+    sources = {}
+    if selection.mode not in (None, "none"):
+        for raw in raw_rows:
+            sources.setdefault(_source_id(archive["conversation"]["id"], raw), raw)
+    automatic = []
     matched = set()
-    committed = False
-    try:
-        for row in archive["messages"]:
-            for attachment in row["attachments"]:
-                slot_id = attachment["id"]
-                attachment.pop("path", None)
-                attachment.pop("reason", None)
-                paths = media_map.get(slot_id, ())
-                if paths:
-                    matched.add(slot_id)
-                if len(paths) == 1:
-                    attachment.update(_copy_image(paths[0], asset_dir, slot_id))
-                elif len(paths) > 1:
-                    attachment.update(status="ambiguous", reason="multiple_mapped_candidates")
-                else:
-                    attachment.update(status="missing", reason="no_mapping")
-                manifest_rows.append({"message_id": row["id"], "sent_at": row["sent_at"], **attachment})
-
-        archive["assets_directory"] = asset_dir.name if asset_dir.is_dir() else None
-        archive["unmatched_mapping_count"] = len(media_map.keys() - matched)
-        if export_format == "html":
-            manifest = {key: value for key, value in archive.items() if key != "messages"}
-            manifest["attachments"] = manifest_rows
-            write_manifest(manifest_path, manifest)
-            _write_private(output, _render_html(archive, manifest_path.name))
-        else:
-            write_manifest(output, archive)
-        committed = True
-    finally:
-        if not committed:
-            manifest_path.unlink(missing_ok=True)
-            if asset_dir.is_dir():
-                shutil.rmtree(asset_dir)
+    for row in archive["messages"]:
+        for slot in row["attachments"]:
+            slot_id = slot["id"]
+            slot.pop("path", None)
+            slot.pop("reason", None)
+            paths = media_map.get(slot_id, ())
+            if paths:
+                matched.add(slot_id)
+            if not selection.allows(slot["kind"]) or not selection.matches(
+                row["sender"]["name"], row["sender"]["id"], row["sent_at"], row["id"], slot_id
+            ):
+                slot.update(status="excluded", reason="selection")
+            elif len(paths) == 1:
+                slot.update(stage_media(paths[0], directory, slot_id, slot["kind"], selection))
+            elif paths:
+                slot.update(status="ambiguous", reason="multiple_mapped_candidates")
+            elif slot["source"] == "direct" and row["id"] in sources:
+                automatic.append((sources[row["id"]], slot))
+            else:
+                slot.update(status="missing", reason="no_mapping")
+    if automatic:
+        stage_direct_media(automatic, conversation, directory, selection)
+    archive["assets_directory"] = directory.name if directory.is_dir() and any(directory.iterdir()) else None
+    archive["unmatched_mapping_count"] = len(media_map.keys() - matched)
 
 
-def _render_attachment(attachment):
+def write_archive(archive, output, export_format, media_map, *, selection=None, raw_rows=(), conversation=None):
+    selection = selection or MediaSelection()
+    if selection.single_file and export_format != "html":
+        raise ValueError("--single-file 仅用于 HTML")
+    export_id = uuid4().hex[:12]
+    manifest_path = output.with_name(f"{output.stem}.media-{export_id}.json")
+    staging = TemporaryDirectory(prefix=".chat-", dir=output.parent) if selection.single_file else nullcontext()
+    with staging as temporary:
+        root = Path(temporary) if temporary else output.parent
+        directory = root / f"{output.stem}.assets-{export_id}"
+        published = False
+        try:
+            _prepare_media(archive, media_map, directory, selection, raw_rows, conversation)
+            if export_format == "html" and selection.single_file:
+                _write_private(output, _html_parts(archive, None, root))
+                archive["assets_directory"] = None
+                for row in archive["messages"]:
+                    for slot in row["attachments"]:
+                        if slot.pop("path", None):
+                            slot["embedded"] = True
+            elif export_format == "html":
+                manifest = {key: value for key, value in archive.items() if key != "messages"}
+                manifest["attachments"] = [
+                    {"message_id": row["id"], "sent_at": row["sent_at"], **slot}
+                    for row in archive["messages"] for slot in row["attachments"]
+                ]
+                write_manifest(manifest_path, manifest)
+                _write_private(output, _html_parts(archive, manifest_path.name))
+            else:
+                write_manifest(output, archive)
+            published = True
+        finally:
+            if not published:
+                manifest_path.unlink(missing_ok=True)
+            if not temporary and directory.is_dir() and (not published or not any(directory.iterdir())):
+                shutil.rmtree(directory)
+
+
+def _attachment_parts(attachment, inline_root):
     if attachment["status"] == "resolved":
-        url = escape(quote(attachment["path"]), quote=True)
-        return f'<figure><a href="{url}"><img src="{url}" alt="聊天图片" loading="lazy"></a></figure>'
+        yield "<figure>"
+        yield from media_markup(attachment["kind"], attachment["path"], inline_root)
+        yield "</figure>"
+        return
     label = _ATTACHMENT_LABELS[attachment["status"]]
-    return f'<p class="attachment-status">{label} <code>{escape(attachment["id"])}</code></p>'
+    if attachment["kind"] == "video":
+        label = label.replace("图片", "视频")
+    if attachment.get("reason") == "size_limit":
+        label += " · 超过大小上限"
+    if inline_root is None and attachment["status"] != "excluded":
+        yield (f'<details class="attachment-status"><summary>{label}</summary>'
+               f'<code>{escape(attachment["id"])}</code></details>')
+    else:
+        yield f'<p class="attachment-status">{label}</p>'
 
 
-def _render_message(row):
+def _message_parts(row, inline_root=None):
     name = escape(row["sender"]["name"])
     sent_at = escape(row["sent_at"])
-    body = f'<div class="text">{escape(row["body"])}</div>' if row["body"] else ""
+    clock = escape(row["sent_at"][11:19])
+    label = _LABELS.get(row["type"], "")
+    duration = row.get("details", {}).get("duration_ms")
+    if duration:
+        label += f" · {duration / 1000:g} 秒"
+    badge = f'<span class="label">{escape(label)}</span>' if label else ""
+    yield (f'<article id="{escape(row["id"])}"><header><b>{name}</b>{badge}'
+           f'<time datetime="{sent_at}">{clock}</time></header>')
+    if row["body"]:
+        yield f'<div class="text">{escape(row["body"])}</div>'
     if row.get("quote"):
         quoted = row["quote"]
-        body += f'<blockquote class="text">{escape(quoted["sender_name"])}\n{escape(quoted["body"])}</blockquote>'
+        yield f'<blockquote class="text">{escape(quoted["sender_name"])}\n{escape(quoted["body"])}</blockquote>'
     if row.get("forwarded_items"):
         slots = {attachment["record_index"]: attachment for attachment in row["attachments"]}
         for item in row["forwarded_items"]:
             attribution = escape(f'{item["sender_name"]} {item["source_time"]}'.strip())
-            if item["type"] == "image":
-                item_html = _render_attachment(slots[item["record_index"]])
-            else:
-                item_html = escape(item["body"] or "[未解析的转发条目]")
-            body += f'<blockquote class="text"><small>{attribution}</small><div>{item_html}</div></blockquote>'
+            yield f'<blockquote class="text"><small>{attribution}</small><div>'
+            slot = slots.get(item["record_index"])
+            if item["type"] != "image":
+                yield escape(item["body"] or "[未解析的转发条目]")
+            if slot:
+                yield from _attachment_parts(slot, inline_root)
+            yield "</div></blockquote>"
     else:
-        body += "".join(_render_attachment(attachment) for attachment in row["attachments"])
-    if not body:
-        body = f'<div class="text">[{escape(row["type"])}]</div>'
-    return f'<article id="{escape(row["id"])}"><header><b>{name}</b> <time datetime="{sent_at}">{sent_at}</time></header>{body}</article>\n'
+        for attachment in row["attachments"]:
+            yield from _attachment_parts(attachment, inline_root)
+    if row.get("content_status") == "unreadable":
+        yield '<div class="status">正文无法读取</div>'
+    elif not row["body"] and row["type"] == "audio":
+        yield '<div class="status">暂无语音转写</div>'
+    elif not row["body"] and not badge and not row.get("quote") and not row.get("forwarded_items"):
+        yield '<div class="status">正文暂无可显示内容</div>'
+    yield "</article>\n"
 
 
-def _render_html(archive, manifest_name):
+def _render_message(row):
+    return "".join(_message_parts(row))
+
+
+def _html_parts(archive, manifest_name, inline_root=None):
     title = escape(archive["conversation"]["name"])
-    manifest_url = escape(quote(manifest_name), quote=True)
-    messages = "".join(_render_message(row) for row in archive["messages"])
-    return f'''<!doctype html>
+    images = videos = 0
+    for row in archive["messages"]:
+        for slot in row["attachments"]:
+            if slot["status"] == "resolved":
+                images += slot["kind"] == "image"
+                videos += slot["kind"] == "video"
+    counts = f'{len(archive["messages"])} 条消息 · {images} 张图片 · {videos} 段视频'
+    if manifest_name:
+        counts += f' · <a href="{escape(quote(manifest_name), quote=True)}">图片清单及视频索引</a>'
+    yield f'''<!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; media-src 'self' file: data:; style-src 'unsafe-inline'">
 <title>{title}</title>
 <style>
-  body {{ color: #20242a; background: #f4f5f7; font: 1rem/1.6 system-ui, sans-serif; }}
-  main {{ max-width: 62rem; margin: 2rem auto; padding: 0 1rem; }}
-  article {{ background: white; border: 1px solid #d8dde3; border-radius: .6rem; margin: .85rem 0; padding: 1rem; }}
-  time, small, .attachment-status {{ color: #525e6b; }}
-  .text {{ white-space: pre-wrap; overflow-wrap: anywhere; }}
-  blockquote {{ margin: .5rem 0; padding: .5rem 1rem; border-left: .2rem solid #a5b1bf; }}
-  figure {{ margin: .6rem 0; }}
-  img {{ display: block; max-width: 100%; height: auto; }}
+  body {{ margin: 0; color: #192f2a; background: #f3f6f5; font: 1rem/1.65 system-ui, sans-serif; }}
+  main {{ max-width: 45rem; margin: 2rem auto; padding: 0 1rem; overflow-wrap: anywhere; }}
+  h1 {{ font-size: clamp(1.45rem,4vw,1.8rem); line-height: 1.35; margin: .3rem 0; }}
+  main > p {{ color: #51685f; font-size: .9rem; margin: .5rem 0 1.75rem; }}
+  h2 {{ display:flex; align-items:center; gap:.8rem; font-size:.82rem; color:#51685f; margin:1.6rem 0 .6rem; }}
+  h2::after {{ content:""; height:1px; flex:1; background:#d2dfda; }}
+  a {{ color: #14634e; text-underline-offset: .2em; }}
+  article {{ background: white; border: 1px solid #dde5e1; border-radius: .7rem; margin: .55rem 0; padding: .85rem 1.1rem; }}
+  header {{ display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; font-size: .9rem; }}
+  time, h2 {{ font-variant-numeric: tabular-nums; }}
+  time {{ margin-left: auto; font-size: .82rem; }}
+  time, small, .attachment-status, .status {{ color: #51685f; }}
+  .status, .attachment-status {{ font-size: .85rem; margin: .4rem 0 0; }}
+  .label {{ color: #116349; background: #e6f5ee; padding: .05rem .48rem; border-radius: .32rem; font-size: .79rem; }}
+  .text {{ white-space: pre-wrap; margin-top: .4rem; }}
+  blockquote {{ margin: .5rem 0 0; padding: .5rem .85rem; background: #f5f8f7; border-left: .18rem solid #8cb6a7; font-size: .94rem; }}
+  figure {{ margin: .6rem 0 .15rem; }}
+  img,video {{ display:block; max-width:100%; max-height:72vh; height:auto; border-radius:.45rem; }}
+  video {{ width:100%; background:#192f2a; }}
+  summary {{ cursor:pointer; }}
+  :focus-visible {{ outline:3px solid #14634e; outline-offset:3px; }}
 </style>
 <main>
 <h1>{title}</h1>
-<p>{len(archive["messages"])} 条消息 · <a href="{manifest_url}">图片清单</a></p>
-{messages}</main>
-</html>
+<p>{counts}</p>
 '''
+    day = None
+    for row in archive["messages"]:
+        if row["sent_at"][:10] != day:
+            day = row["sent_at"][:10]
+            yield f'<h2>{escape(day)}</h2>'
+        yield from _message_parts(row, inline_root)
+    yield "</main>\n</html>\n"

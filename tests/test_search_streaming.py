@@ -1,6 +1,8 @@
 import sqlite3
 import pytest
 
+from conftest import own_test_files
+
 
 def test_sqlite_fallback_executes_one_ordered_scan(monkeypatch, win_backend):
     import config, db, query
@@ -9,6 +11,7 @@ def test_sqlite_fallback_executes_one_ordered_scan(monkeypatch, win_backend):
         con.execute('CREATE TABLE sample(create_time INTEGER, source_table TEXT, local_id INTEGER, server_id INTEGER)')
         con.executemany('INSERT INTO sample VALUES (?, ?, ?, ?)',
                         [(i // 2, 'Msg_a' if i % 2 else 'Msg_b', i, i) for i in range(1501)])
+    own_test_files(path)
     calls = []
     original = db.iter_query
     def stream(*args, **kwargs):
@@ -27,6 +30,7 @@ def test_stream_is_read_only(win_backend):
     path = win_backend + '/readonly.db'
     with sqlite3.connect(path) as con:
         con.execute('CREATE TABLE sample(value INTEGER)')
+    own_test_files(path)
     with pytest.raises(sqlite3.OperationalError, match='readonly'):
         list(db.iter_query(path, 'INSERT INTO sample VALUES (1)'))
     with sqlite3.connect(path) as con:
@@ -41,6 +45,8 @@ def test_early_close_releases_connection(monkeypatch, win_backend):
     with real_connect(path) as con:
         con.execute('CREATE TABLE sample(value INTEGER)')
         con.executemany('INSERT INTO sample VALUES (?)', [(1,), (2,)])
+    own_test_files(path)
+
     def connect(*args, **kwargs):
         handle = real_connect(*args, **kwargs)
         handles.append(handle)

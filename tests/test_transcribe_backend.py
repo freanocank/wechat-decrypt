@@ -1,9 +1,9 @@
 import builtins
 import importlib
-import sys
 import json
 import os
 import stat
+import sys
 import types
 
 
@@ -59,6 +59,7 @@ def test_fetch_blobs_handles_int_ids(win_backend):
 
 def test_voice_cache_is_private(monkeypatch, tmp_path):
     import transcribe_db
+    monkeypatch.delenv("WECHAT_ACCOUNT", raising=False)
     path = tmp_path / "voice_cache.json"
     monkeypatch.setattr(transcribe_db, "VOICE_CACHE", str(path))
     monkeypatch.setattr(transcribe_db, "SKILL_DIR", str(tmp_path))
@@ -66,3 +67,21 @@ def test_voice_cache_is_private(monkeypatch, tmp_path):
     assert json.loads(path.read_text(encoding="utf-8")) == {"1": "你好"}
     if os.name != "nt":
         assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+
+
+def test_transcription_progress_omits_private_content(monkeypatch, capsys):
+    import transcribe_db
+    monkeypatch.setattr(transcribe_db, "_fetch_blobs", lambda ids: {"1": b"a", "2": b"b"})
+    monkeypatch.setattr(transcribe_db.voice_decode, "decode_voice_blob", lambda blob, wav: None)
+
+    def transcribe(wav, **kwargs):
+        if wav.endswith("1.wav"):
+            return "synthetic-private-message"
+        raise ValueError("synthetic-private-error")
+
+    monkeypatch.setattr(transcribe_db, "_transcribe_wav", transcribe)
+    result = transcribe_db.transcribe_server_ids(["1", "2"], use_cache=False)
+    assert result == {"1": "synthetic-private-message"}
+    progress = capsys.readouterr().err
+    assert "synthetic-private" not in progress
+    assert "ValueError" in progress

@@ -63,7 +63,7 @@ if (Test-Path $UserSkillDir) {
 }
 
 $MigrationScript = Join-Path $SkillDir "scripts\common\migrate_private_state.py"
-$MigrationArgs = @($MigrationScript, "--target", $SkillDir)
+$MigrationArgs = @($MigrationScript, "--target", $SkillDir, "--no-link-decrypted")
 if ($BackupSkillDir) {
     $MigrationArgs += @("--source", $BackupSkillDir)
 }
@@ -98,16 +98,7 @@ if (Get-Command codex -ErrorAction SilentlyContinue) {
 
 Write-Host ""
 Write-Host "=== 安装完成 ==="
-$KeyPath = Join-Path $SkillDir "key_windows.txt"
-$DecryptedPath = Join-Path $SkillDir "decrypted"
-if ((Test-Path $KeyPath) -and (Test-Path $DecryptedPath)) {
-    Write-Host "已保留现有密钥和明文镜像。运行自检后重启 Codex:"
-    Write-Host "  & '$Python' scripts\common\doctor.py"
-} else {
-    Write-Host "首次提取流程:"
-    Write-Host "  1. 登录微信"
-    Write-Host "  2. & '$Python' scripts\windows\extract_raw_key.py"
-    Write-Host "  3. & '$Python' scripts\windows\decrypt_all.py"
-    Write-Host "  4. & '$Python' scripts\common\doctor.py"
-    Write-Host "  5. 重启 Codex"
-}
+Write-Host "只处理本人获授权的本地账号，先核对 WECHAT_ACCOUNT 和 SECURITY.md。"
+Write-Host "旧镜像保留在原处。WECHAT_DECRYPTED_DIR 可指向其真实根目录，仅供读取。"
+Write-Host "自检命令  & '$Python' scripts\common\doctor.py"
+Write-Host "MCP 返回内容可能进入宿主或云端模型。仅本地使用可在服务环境中设置 WECHAT_MCP_MODE=off 并重启服务。"

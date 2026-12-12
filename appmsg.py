@@ -1,4 +1,4 @@
-"""Parse WeChat app-message cards such as music, links, files, and Channels."""
+"""Extract readable, explicitly selected fields from WeChat cards and media XML."""
 
 from __future__ import annotations
 
@@ -35,6 +35,15 @@ APP_MESSAGE_TYPES = {
 
 _UNKNOWN_KIND = ("app_message", "分享卡片")
 _UNSUPPORTED_TITLES = ("当前版本不支持", "请升级至最新版本")
+
+DIRECT_TYPES = {
+    "34": ("audio", "语音"),
+    "42": ("contact", "名片"),
+    "43": ("video", "视频"),
+    "47": ("sticker", "表情"),
+    "48": ("location", "位置"),
+    "50": ("call", "通话"),
+}
 
 
 def _clean(value) -> str:
@@ -141,7 +150,7 @@ class _Payload:
         if self.text:
             try:
                 self.root = ET.fromstring(self.text)
-            except ET.ParseError:
+            except (ET.ParseError, ValueError, LookupError):
                 self.root = None
         if self.root is not None:
             self.app = (
@@ -196,7 +205,7 @@ def _raw_subtype(raw_type) -> int:
 
 def _human_size(value: str) -> str:
     size = _integer(value)
-    if size <= 0:
+    if not 0 < size < 2**64:
         return ""
     number = float(size)
     for unit in ("B", "KB", "MB", "GB", "TB"):
@@ -204,6 +213,101 @@ def _human_size(value: str) -> str:
             return f"{number:.0f} {unit}" if unit == "B" else f"{number:.1f} {unit}"
         number /= 1024
     return ""
+
+
+def _attribute(node, *names):
+    if node is None:
+        return ""
+    attributes = {_local_name(key): value for key, value in node.attrib.items()}
+    return _first(*(attributes.get(name) for name in names))
+
+
+def video_reference(content):
+    """Return only the local matching hints. Keep them out of public message data."""
+    try:
+        node = _descendant_node(ET.fromstring(_strip_sender(content)), "videomsg")
+    except (ET.ParseError, ValueError, LookupError):
+        return None
+    digest = _attribute(node, "md5").lower()
+    if not re.fullmatch(r"[a-f0-9]{32}", digest):
+        return None
+    return digest, _integer(_attribute(node, "length"))
+
+
+def parse_direct_message(type_code: str, content: str) -> dict:
+    """Never fall back to the XML, which may contain account IDs and media keys."""
+    kind, label = DIRECT_TYPES[type_code]
+    text = content.strip("\x00\r\n \t")
+    root = None
+    if text:
+        try:
+            # A voipmsg envelope may contain a nested <msg> display string.
+            root = ET.fromstring(_strip_sender(text))
+        except (ET.ParseError, ValueError, LookupError):
+            pass
+    details = {}
+    summary = ""
+    if kind == "contact":
+        card = _descendant_node(root, "msg", "card")
+        summary = _attribute(card, "nickname") or _direct_text(card, "nickname")
+        if summary and not summary.startswith("wxid_"):
+            details["nickname"] = summary
+        else:
+            summary = ""
+    elif kind == "location":
+        location = _descendant_node(root, "location")
+        name = _attribute(location, "poiname")
+        address = _attribute(location, "label")
+        if name and name != "[位置]":
+            details["name"] = name
+        if address:
+            details["address"] = address
+        summary = " · ".join(dict.fromkeys(details.values()))
+    elif kind == "call":
+        call = _descendant_node(root, "voipbubblemsg")
+        if call is None:
+            call = _descendant_node(root, "voipmsg")
+        summary = _descendant_text(root, "displaycontent") or _direct_text(call, "msg")
+        if root is None and "<" not in text and ">" not in text and len(text) <= 120:
+            summary = text
+        if summary:
+            details["status"] = summary
+    elif kind == "sticker":
+        emoji = _descendant_node(root, "emoji")
+        summary = _attribute(emoji, "desc", "meaning") or _direct_text(emoji, "desc")
+        if summary:
+            details["description"] = summary
+    elif kind in {"audio", "video"}:
+        if kind == "audio":
+            duration = _integer(_attribute(_descendant_node(root, "voicemsg"), "voicelength"))
+        else:
+            duration = 1000 * _integer(_attribute(_descendant_node(root, "videomsg"), "playlength"))
+        if 0 < duration <= 2**31 - 1:
+            details["duration_ms"] = duration
+            summary = f"{duration / 1000:g} 秒"
+    return {"kind": kind, "label": label, "summary": summary, "details": details}
+
+
+def _strip_sender(text: str) -> str:
+    return re.sub(r"^[^\s:<>]{1,80}:(?:\r?\n| )(?=<)", "", text, count=1)
+
+
+def _quote_body(type_code: int, content: str) -> str:
+    """Represent a quoted media message without embedding its transport envelope."""
+    code = str(type_code & 0xFFFF)
+    if code == "3":
+        return "[图片]"
+    if code in DIRECT_TYPES:
+        parsed = parse_direct_message(code, content)
+        return f"[{parsed['label']}] {parsed['summary']}".rstrip()
+    if code == "49" or (code == "0" and "<appmsg" in content):
+        # Only the top card. A quoted reply can itself quote another reply.
+        card = _Payload(content)
+        label = APP_MESSAGE_TYPES.get(_integer(card.direct("type")), _UNKNOWN_KIND)[1]
+        return f"[{label}] {card.direct('title') or card.direct('des')}".rstrip()
+    if code != "1" and re.match(r"^<(?:\?xml|msg\b|voipmsg\b|sysmsg\b)", content, re.IGNORECASE):
+        return "[引用消息]"
+    return content
 
 
 def _is_placeholder_title(value: str) -> bool:
@@ -246,10 +350,11 @@ def parse_app_message(content: str | bytes | None, raw_type=0) -> dict:
         )
 
     elif kind == "file":
+        attachment = _direct_node(payload.app, "appattach")
         result["file_name"] = result["title"]
-        result["file_ext"] = payload.direct("fileext")
-        result["file_size"] = _integer(payload.direct("totallen"))
-        result["file_md5"] = payload.direct("md5", "filemd5", "file_md5")
+        result["file_ext"] = payload.direct("fileext") or _direct_text(attachment, "fileext")
+        result["file_size"] = _integer(payload.direct("totallen") or _direct_text(attachment, "totallen"))
+        result["file_md5"] = payload.direct("md5", "filemd5", "file_md5") or _direct_text(attachment, "filemd5", "md5")
 
     elif kind == "mini_program":
         weapp = payload.nested_node("weappinfo", "wxaappinfo")
@@ -303,13 +408,18 @@ def parse_app_message(content: str | bytes | None, raw_type=0) -> dict:
         if not result["title"] or _is_placeholder_title(result["title"]):
             result["title"] = result["description"]
 
+    elif kind == "chat_history":
+        result["forwarded_items"] = _forwarded_items(payload)
+
     elif kind == "quote":
         refer = payload.nested_node("refermsg")
-        result["quoted_sender"] = payload.nested_text(
-            refer, "displayname", "chatusr", "fromusr"
-        )
-        result["quoted_content"] = payload.nested_text(refer, "content")
-        result["quoted_type"] = _integer(payload.nested_text(refer, "type"))
+        result["quoted_sender"] = _direct_text(refer, "displayname") or _direct_text(refer, "chatusr", "fromusr")
+        result["quoted_type"] = _integer(_direct_text(refer, "type"))
+        quoted = _direct_node(refer, "content")
+        value = _node_text(quoted)
+        if quoted is not None and len(quoted):
+            value = ET.tostring(quoted[0], encoding="unicode")
+        result["quoted_content"] = _quote_body(result["quoted_type"], value)
 
     elif kind == "payment":
         result["description"] = _first(
@@ -336,7 +446,11 @@ def read_quote_sender_hints(content: str) -> tuple[str, tuple[str, str]]:
 
 def read_forwarded_items(content: str) -> list[dict]:
     """Read immediate records of a type-19 merged chat card."""
-    record_item = _direct_node(_Payload(content).app, "recorditem")
+    return _forwarded_items(_Payload(content))
+
+
+def _forwarded_items(payload: _Payload) -> list[dict]:
+    record_item = _direct_node(payload.app, "recorditem")
     if record_item is None:
         return []
     record = _direct_node(record_item, "recordinfo")
@@ -346,7 +460,7 @@ def read_forwarded_items(content: str) -> list[dict]:
         for value in dict.fromkeys((encoded, html.unescape(encoded))):
             try:
                 record = ET.fromstring(value)
-            except ET.ParseError:
+            except (ET.ParseError, ValueError, LookupError):
                 continue
             data_list = _direct_node(record, "datalist")
             if data_list is not None:
@@ -358,15 +472,47 @@ def read_forwarded_items(content: str) -> list[dict]:
     for index, item in enumerate(data_list, start=1):
         if _local_name(item.tag) != "dataitem":
             continue
-        kind = {"1": "text", "2": "image"}.get(item.get("datatype"), "unknown")
+        kind = {
+            "1": "text", "2": "image", "3": "audio", "4": "video",
+            "5": "link", "6": "location", "8": "file",
+        }.get(item.get("datatype"), "unknown")
+        body = _forwarded_body(item, kind)
         items.append({
             "record_index": index,
             "type": kind,
             "sender_name": _direct_text(item, "sourcename"),
             "source_time": _direct_text(item, "sourcetime"),
-            "body": _direct_text(item, "datadesc") if kind == "text" else "",
+            "body": body,
         })
     return items
+
+
+def _forwarded_body(item: ET.Element, kind: str) -> str:
+    if kind == "text":
+        return _direct_text(item, "datadesc")
+    if kind in ("image", "unknown"):
+        return ""
+    title = _direct_text(item, "datatitle")
+    if kind == "file":
+        values = (title or _direct_text(item, "filename"), _human_size(_direct_text(item, "datasize")))
+    elif kind == "link":
+        web = _direct_node(item, "weburlitem")
+        url = _direct_text(item, "sourceurl") or _direct_text(web, "link")
+        values = (title or _direct_text(web, "title"), url if url.startswith(("https://", "http://")) else "")
+    elif kind == "location":
+        loc = _direct_node(item, "locitem")
+        values = (_direct_text(loc, "poiname") or title, _direct_text(loc, "label"))
+    else:
+        values = (title,)
+    labels = {"audio": "语音", "video": "视频", "link": "链接", "file": "文件", "location": "位置"}
+    detail = " · ".join(dict.fromkeys(value for value in values if value))
+    return f"[{labels[kind]}] {detail}".rstrip()
+
+
+def format_forwarded_item(item: dict) -> str:
+    who = " ".join(filter(None, (item["sender_name"], item["source_time"])))
+    body = "[图片]" if item["type"] == "image" else item["body"] or "[未解析的转发条目]"
+    return f"{who}  {body}".strip()
 
 
 def format_app_message(data: dict, include_url: bool = True) -> str:

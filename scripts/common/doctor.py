@@ -15,7 +15,11 @@ import sys
 from dataclasses import asdict, dataclass
 
 
-SKILL_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SKILL_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+
+
+sys.path.insert(0, SKILL_DIR)
+import account_scope
 
 
 @dataclass(frozen=True)
@@ -108,7 +112,7 @@ def _mac_key_database_check(skill_dir: str, data_dirs: list[str]) -> Check:
         "key-database",
         "fail",
         "Current key cannot open any message database",
-        "Read references/macos.md and re-extract the key",
+        "Check authorized local access in references/macos.md",
     )
 
 
@@ -126,7 +130,7 @@ def _read_key(path: str) -> tuple[bool, str]:
 def _key_check(path: str, reference: str, check_permissions: bool) -> Check:
     key_ok, detail = _read_key(path)
     if not key_ok:
-        return Check("key", "fail", detail, f"Read {reference} and extract the key")
+        return Check("key", "fail", detail, f"Check authorized local access in {reference}")
     if check_permissions:
         try:
             mode = stat.S_IMODE(os.stat(path).st_mode)
@@ -248,7 +252,11 @@ def collect_checks(system: str | None = None, skill_dir: str = SKILL_DIR) -> lis
         data_glob = os.path.expanduser(
             "~/Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files/*/db_storage"
         )
-        data_dirs = glob.glob(data_glob)
+        try:
+            data_dirs = account_scope.choose_account(glob.glob(data_glob))
+        except (ValueError, PermissionError):
+            checks.append(Check("database", "fail", "Select one authorized WECHAT_ACCOUNT"))
+            return checks
         checks.append(
             Check(
                 "database",
@@ -276,25 +284,22 @@ def collect_checks(system: str | None = None, skill_dir: str = SKILL_DIR) -> lis
         )
         checks.append(_voice_backend_check(system))
     else:
-        checks.append(
-            _key_check(
-                os.path.join(skill_dir, "key_windows.txt"),
-                "references/windows.md",
-                check_permissions=False,
-            )
-        )
-        decrypted = glob.glob(
-            os.path.join(skill_dir, "decrypted", "**", "message", "message_[0-9].db"),
-            recursive=True,
-        )
-        checks.append(
-            Check(
-                "database",
-                "ok" if decrypted else "fail",
-                f"{len(decrypted)} decrypted message database(s) found",
-                "Run scripts/windows/decrypt_all.py" if not decrypted else "",
-            )
-        )
+        try:
+            roots = account_scope.storage_roots(account_scope.mirror_root(skill_dir))
+            decrypted = []
+            for root in roots:
+                account_scope.reject_redirects(root)
+                decrypted.extend(glob.glob(os.path.join(glob.escape(root), "message", "message_[0-9]*.db")))
+        except (OSError, ValueError):
+            checks.append(Check("database", "fail", "Cannot verify authorized local mirror",
+                                "Check WECHAT_ACCOUNT, directory ownership and references/windows.md"))
+            return checks
+        checks.append(Check("database", "ok" if decrypted else "fail",
+                            f"{len(decrypted)} local message database(s) found",
+                            "Check your authorized local mirror" if not decrypted else ""))
+        # A plaintext mirror is usable without opening or even possessing a live key.
+        if not decrypted:
+            checks.append(Check("key", "warn", "No local mirror available. See references/windows.md"))
         for module, label in (("frida", "frida"), ("Crypto", "pycryptodome")):
             checks.append(
                 Check(

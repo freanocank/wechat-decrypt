@@ -133,15 +133,5 @@ fi
 
 echo ""
 echo "=== 安装完成 ==="
-if [ -f "$SKILL_DIR/key.txt" ]; then
-    echo "已保留现有密钥。运行自检后重启 Codex:"
-    echo "  $PYTHON scripts/common/doctor.py"
-else
-    echo "首次提取步骤:"
-    echo "  1. sudo codesign --force --deep --sign - /Applications/WeChat.app"
-    echo "  2. bash scripts/macos/extract_key.sh"
-    echo "  3. $PYTHON scripts/common/doctor.py"
-    echo "  4. 重启 Codex"
-    echo ""
-    echo "只在提取密钥时重签名；完成后按 references/macos.md 恢复官方签名。"
-fi
+echo "仅使用已获授权的本地数据。自检命令  $PYTHON scripts/common/doctor.py"
+echo "MCP 返回内容可能进入宿主或云端模型。仅本地使用可在服务环境中设置 WECHAT_MCP_MODE=off 并重启服务。详见 SECURITY.md。"

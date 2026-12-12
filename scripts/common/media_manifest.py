@@ -184,13 +184,20 @@ def _image_suffix(header):
     return None
 
 
-def _copy_image(link, account, destination):
+def image_source(link, account):
     parts = [link['dir1_name'], link['dir2_name'], link['file_name']]
     if any(not isinstance(p, str) or not p or p in ('.', '..') or re.search(r'[/\\:\x00]', p) for p in parts):
         return None, 'unsafe_index_path'
     source = account / 'msg' / 'attach' / parts[0] / parts[1] / 'Img' / parts[2]
-    if not _contained(source, account):
+    if not _contained(source, account) or source.is_symlink():
         return None, 'unsafe_index_path'
+    return source, None
+
+
+def _copy_image(link, account, destination):
+    source, reason = image_source(link, account)
+    if source is None:
+        return None, reason
     try:
         with source.open('rb') as handle:
             header = handle.read(12)

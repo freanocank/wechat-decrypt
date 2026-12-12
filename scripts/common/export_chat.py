@@ -11,7 +11,6 @@ import sys
 import os
 import argparse
 import json
-import re
 import platform
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -19,11 +18,12 @@ from pathlib import Path
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, SKILL_DIR)
 
-import db
-import appmsg
-import chat_archive
-import contacts
-import message
+import appmsg  # noqa: E402
+import chat_archive  # noqa: E402
+import contacts  # noqa: E402
+import db  # noqa: E402
+import message  # noqa: E402
+from media_selection import MediaSelection, add_media_options, load_media_map  # noqa: E402
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -133,31 +133,26 @@ def format_row(row, voice_map=None, is_group=False, my_name="我", peer_name="�
         return f"[{ts}] [系统·{system['label']}]{suffix}"
     if type_key == "3":
         return f"[{ts}] {direction} [Image]"
-    if type_key == "43":
-        return f"[{ts}] {direction} [Video]"
-    if type_key == "47":
-        return f"[{ts}] {direction} [Sticker]"
-
-    if type_key == "34":
-        sid = str(row.get("server_id", ""))
-        if voice_map and sid in voice_map:
-            return f"[{ts}] {direction} [Audio] → {voice_map[sid]}"
-        dur = ""
+    if type_key in appmsg.DIRECT_TYPES:
         try:
-            xml = _decode_msg(hex_str)
-            m = re.search(r'length=["\'](\d+)["\']', xml)
-            if m:
-                ms = int(m.group(1))
-                dur = f" {ms // 1000}s" if ms >= 1000 else " <1s"
-        except Exception:
-            pass
-        return f"[{ts}] {direction} [Audio{dur}]"
+            content = _decode_msg(hex_str)
+        except (ValueError, RuntimeError, OSError):
+            content = ""
+        direct = appmsg.parse_direct_message(type_key, content)
+        label = {"34": "Audio", "43": "Video", "47": "Sticker"}.get(type_key, direct["label"])
+        result = f"[{ts}] {direction} [{label}] {direct['summary']}".rstrip()
+        sid = str(row.get("server_id", ""))
+        if type_key == "34" and voice_map and sid in voice_map:
+            result += f" → {voice_map[sid]}"
+        return result
 
     if type_key == "49":
         try:
             xml = _decode_msg(hex_str)
             parsed = appmsg.parse_app_message(xml, row.get("local_type", ""))
             details = parsed["summary"].replace("\n", " ")
+            for item in parsed.get("forwarded_items", []):
+                details += "\n    " + appmsg.format_forwarded_item(item).replace("\n", "\n    ")
             suffix = f" {details}" if details else ""
             return f"[{ts}] {direction} [{parsed['label']}]{suffix}"
         except Exception:
@@ -192,21 +187,30 @@ def main():
     parser.add_argument("--start", help="开始日期 YYYY-MM-DD（默认不限）")
     parser.add_argument("--end", help="结束日期 YYYY-MM-DD，含当天（默认今天）")
     parser.add_argument("-o", "--output", help="输出路径，默认 ~/Desktop/<contact>_<range>.txt")
-    parser.add_argument("--media-map", type=Path, help="JSON/HTML 的附件 ID 到已保存图片路径的 JSON 映射")
+    add_media_options(parser)
     parser.add_argument("--transcribe", action="store_true", help="强制转写语音（即使模型未安装也尝试，触发首次下载）")
     parser.add_argument("--no-transcribe", action="store_true", help="禁用语音转写（即使模型已安装也保留 [Audio]）")
     parser.add_argument("--voice-map", help="复用已有转写 JSON（server_id→文本），跳过重新转写")
     parser.add_argument("--with-media", action="store_true", help="导出图片媒体清单及可读取的本地图片，给聊天记录添加相对链接")
-    parser.add_argument("--format", choices=["txt", "markdown", "html", "json"],
-                        help="输出格式；默认按 .md/.html 扩展名判断，其余为 TXT")
+    parser.add_argument("--format", choices=["txt", "markdown", "html", "rich-html", "json"],
+                        help="rich-html 按日期分组展示引用和转发，json 输出结构化记录。默认按 .md/.html 扩展名判断，其余为 TXT")
     args = parser.parse_args()
 
-    structured = args.format == "json" or args.media_map is not None
+    try:
+        selection = MediaSelection.from_args(args)
+    except ValueError as error:
+        parser.error(str(error))
+    structured = (args.format in {"json", "rich-html"} or args.media_map is not None
+                  or args.media is not None or args.single_file)
     if structured:
         suffix = Path(args.output or "").suffix.lower()
         structured_format = args.format or ("html" if suffix in {".html", ".htm"} else None)
+        if structured_format == "rich-html":
+            structured_format = "html"
         if structured_format not in {"json", "html"}:
-            parser.error("--media-map 仅用于 JSON 或 HTML 导出")
+            parser.error("媒体筛选仅用于 JSON 或 HTML 导出")
+        if args.single_file and structured_format != "html":
+            parser.error("--single-file 仅用于 HTML")
         if args.with_media:
             parser.error("--with-media 仅用于按本地索引关联的 TXT、Markdown 或 HTML 导出")
         allowed = {".json"} if structured_format == "json" else {".html", ".htm"}
@@ -217,11 +221,13 @@ def main():
             parser.error("输出目录不存在")
         media_map_file = args.media_map.expanduser() if args.media_map is not None else None
         if media_map_file is not None and output.resolve() == media_map_file.resolve():
-            parser.error("导出和图片映射必须使用不同文件")
+            parser.error("导出和媒体映射必须使用不同文件")
         try:
-            media_map = chat_archive.load_media_map(media_map_file)
+            media_map = load_media_map(media_map_file)
+            if any(output.resolve() == path.resolve() for paths in media_map.values() for path in paths):
+                parser.error("导出不能覆盖媒体原件")
         except (OSError, ValueError) as error:
-            parser.error(f"图片映射不可用：{error}")
+            parser.error(f"媒体映射不可用：{error}")
 
     if not message.has_zstd_decoder():
         print(
@@ -303,8 +309,9 @@ def main():
             since=start_dt, until=end_dt, voice_map=voice_map,
         )
         try:
-            chat_archive.write_archive(archive, output, structured_format, media_map)
-        except OSError as error:
+            chat_archive.write_archive(archive, output, structured_format, media_map, selection=selection,
+                                       raw_rows=all_rows, conversation=wxid)
+        except (OSError, ValueError) as error:
             parser.error(f"无法生成导出文件：{error}")
         print(f"\n导出完成: {output} ({len(archive['messages'])} 条)", file=sys.stderr)
         return

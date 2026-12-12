@@ -25,7 +25,8 @@ if IS_MACOS:
 elif IS_WINDOWS:
     DB_BACKEND = "sqlite3"
     # decrypt_all.py 解密产物根目录（明文库，保留 {wxid}/db_storage 结构）
-    DECRYPTED_DIR = os.path.join(SKILL_DIR, "decrypted")
+    from account_scope import mirror_root
+    DECRYPTED_DIR = mirror_root(os.path.realpath(SKILL_DIR))
     # 原始加密库（仅供提 key/解密时定位源）
     WECHAT_DATA_GLOB = os.path.expanduser(
         "~/Documents/xwechat_files/*/db_storage"

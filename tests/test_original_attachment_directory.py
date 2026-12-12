@@ -8,6 +8,8 @@ def test_windows_attachments_use_matching_original_account(monkeypatch, tmp_path
     other = tmp_path / 'original' / 'account-two' / 'db_storage'
     for path in (mirror, source, other):
         path.mkdir(parents=True)
+    from conftest import own_test_files
+    own_test_files(source.parent.parent, source.parent, source)
     monkeypatch.setattr(config, 'DB_BACKEND', 'sqlite3')
     monkeypatch.setattr(config, 'WECHAT_DATA_GLOB', str(tmp_path / 'original' / '*' / 'db_storage'))
     monkeypatch.setattr(db, 'find_data_dir', lambda: str(mirror))

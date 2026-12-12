@@ -15,7 +15,6 @@ Usage: python extract_raw_key.py [seconds]   -> writes key_windows.txt on succes
 """
 import argparse
 import csv
-import glob
 import hashlib
 import io
 import os
@@ -25,6 +24,9 @@ import sys
 import time
 
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, SKILL_DIR)
+import account_scope
+
 KEY_FILE = os.path.join(SKILL_DIR, "key_windows.txt")
 
 JS = r"""
@@ -224,11 +226,13 @@ def capture_key(device, pid, page1, seconds):
 
 
 def find_message_dbs():
-    root = os.environ.get('WECHAT_DATA_ROOT')
-    if root:
-        root = os.path.expandvars(os.path.expanduser(root))
-        return glob.glob(os.path.join(root, '*', 'db_storage', 'message', 'message_0.db'))
-    return glob.glob(r"C:\Users\*\Documents\xwechat_files\*\db_storage\message\message_0.db")
+    paths = []
+    for root in account_scope.storage_roots():
+        path = os.path.join(root, "message", "message_0.db")
+        if os.path.isfile(path):
+            account_scope.require_scope(path)
+            paths.append(path)
+    return paths
 
 
 def main(argv=None):
@@ -247,20 +251,22 @@ def main(argv=None):
         import frida
         from Crypto.Cipher import AES  # Check dependencies before closing WeChat.
 
+        account_scope.selected_account(required=True)
         dbs = find_message_dbs()
         if not dbs:
             raise FileNotFoundError("message_0.db not found")
+        account_scope.require_scope(dbs[0], live=True)
         with open(dbs[0], "rb") as source:
             page1 = source.read(4096)
         if len(page1) != 4096:
             raise ValueError("message_0.db has an incomplete first page")
 
         device = frida.get_local_device()
-        subprocess.run(["taskkill", "/F", "/IM", "Weixin.exe"], capture_output=True, timeout=10)
+        print("No client will be terminated automatically. Close your own client to continue.")
         wait_for_process(10, stopped=True)
-        print(">>> Now RESTART WeChat from the desktop (double-click). Race-attaching... <<<")
+        print("Waiting for your own desktop client.")
         pid = wait_for_process(args.seconds)
-        print("attached pid:", pid)
+        account_scope.require_scope(dbs[0], process_id=pid, live=True)
         raw_key = capture_key(device, pid, page1, args.seconds)
         if not raw_key:
             return 1

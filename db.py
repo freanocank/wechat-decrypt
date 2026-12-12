@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 
+import account_scope
 import config
 import crypto
 
@@ -19,8 +20,8 @@ def get_account_files_dir() -> str:
     if config.DB_BACKEND != 'sqlite3':
         return os.path.dirname(storage)
     account = os.path.basename(os.path.dirname(storage))
-    matches = [os.path.dirname(path) for path in glob.glob(config.WECHAT_DATA_GLOB)
-               if os.path.basename(os.path.dirname(path)) == account]
+    root = Path(config.WECHAT_DATA_GLOB).parent.parent
+    matches = [os.path.dirname(path) for path in account_scope.storage_roots(root, account=account)]
     if len(matches) != 1:
         raise FileNotFoundError('Original attachment directory could not be uniquely located for the selected account')
     return matches[0]
@@ -39,8 +40,14 @@ def _set_csv_field_size_limit() -> int:
 _set_csv_field_size_limit()
 
 
+def _readonly_uri(db_path: str) -> str:
+    if os.name == "nt":
+        account_scope.require_scope(db_path)
+    return Path(db_path).resolve().as_uri() + "?mode=ro"
+
+
 def _exec_sqlite3(db_path: str, sql: str) -> list[sqlite3.Row]:
-    uri = Path(db_path).resolve().as_uri() + "?mode=ro"
+    uri = _readonly_uri(db_path)
     con = sqlite3.connect(uri, uri=True)
     con.row_factory = sqlite3.Row
     try:
@@ -56,7 +63,7 @@ def iter_query(db_path: str, sql: str, batch_size: int = 500):
         raise ValueError('batch_size must be a positive integer')
     if config.DB_BACKEND != 'sqlite3':
         raise ValueError('iter_query requires the sqlite3 backend')
-    uri = Path(db_path).resolve().as_uri() + '?mode=ro'
+    uri = _readonly_uri(db_path)
     con = sqlite3.connect(uri, uri=True)
     con.row_factory = sqlite3.Row
     try:
@@ -158,16 +165,16 @@ def get_my_wxid() -> str:
     return _re.sub(r'_[^_]+$', '', account)
 
 
-_data_dir_cache: tuple[tuple[str, str], str] | None = None
+_data_dir_cache: tuple[tuple[str, str, str | None], str] | None = None
 
 
-def _data_dir_signature() -> tuple[str, str]:
+def _data_dir_signature() -> tuple[str, str, str | None]:
     root = (
         config.DECRYPTED_DIR
         if config.DB_BACKEND == "sqlite3"
         else config.WECHAT_DATA_GLOB
     )
-    return config.DB_BACKEND, root
+    return config.DB_BACKEND, root, account_scope.selected_account()
 
 
 def _message_db_candidates(data_dir: str) -> list[str]:
@@ -175,7 +182,7 @@ def _message_db_candidates(data_dir: str) -> list[str]:
 
 
 def find_data_dir() -> str:
-    """Find the WeChat db_storage directory (most recent with valid key). Cached per process."""
+    """Resolve one selected account or the only available one. Never choose by recency."""
     global _data_dir_cache
     signature = _data_dir_signature()
     if _data_dir_cache:
@@ -186,7 +193,7 @@ def find_data_dir() -> str:
         path = _find_decrypted_data_dir()
         _data_dir_cache = signature, path
         return path
-    matches = sorted(glob.glob(config.WECHAT_DATA_GLOB), key=os.path.getmtime, reverse=True)
+    matches = [str(path) for path in account_scope.choose_account(glob.glob(config.WECHAT_DATA_GLOB))]
     if not matches:
         raise FileNotFoundError(f"未找到 WeChat 数据目录: {config.WECHAT_DATA_GLOB}")
     key = crypto.load_key()
@@ -199,22 +206,13 @@ def find_data_dir() -> str:
 
 
 def _find_decrypted_data_dir() -> str:
-    """Locate the db_storage root inside the decrypted output.
-
-    Assumes layout .../db_storage/message/message_N.db (two levels up from the hit).
-    Picks the account with the most-recent active message shard.
-    """
-    hits = glob.glob(
-        os.path.join(config.DECRYPTED_DIR, "**", "message", "message_[0-9].db"),
-        recursive=True,
-    )
-    if not hits:
-        raise FileNotFoundError(
-            f"未找到解密后的 message_N.db，先运行 scripts/windows/extract_raw_key.py 提 key，"
-            f"再 scripts/windows/decrypt_all.py 解密。查找根: {config.DECRYPTED_DIR}"
-        )
-    hits.sort(key=os.path.getmtime, reverse=True)
-    return os.path.dirname(os.path.dirname(hits[0]))
+    """Refuse an ambiguous or redirected local mirror."""
+    roots = account_scope.storage_roots(config.DECRYPTED_DIR)
+    if roots:
+        account_scope.reject_redirects(roots[0])
+        if _message_db_candidates(roots[0]):
+            return roots[0]
+    raise FileNotFoundError("未找到所选账号的本地消息快照，请核对账号和数据根目录。")
 
 
 _message_dbs_cache: tuple[str, list[str]] | None = None

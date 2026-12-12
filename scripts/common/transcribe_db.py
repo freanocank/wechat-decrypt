@@ -6,6 +6,7 @@ Aligned to messages by server_id == VoiceInfo.svr_id (exact, no playback orderin
 import argparse
 import json
 import os
+import platform
 import sys
 import tempfile
 
@@ -14,11 +15,12 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SKILL_DIR)
 sys.path.insert(0, SCRIPT_DIR)
 
-import db
-import contacts
 import voice_decode
 
-import platform
+import account_scope
+import contacts
+import db
+
 IS_MACOS = platform.system() == "Darwin"
 DEFAULT_MODEL = "mlx-community/whisper-large-v3-mlx" if IS_MACOS else "large-v3"
 _fw_model = None
@@ -27,8 +29,9 @@ VOICE_CACHE = os.path.join(SKILL_DIR, "voice_cache.json")
 
 
 def _load_voice_cache() -> dict[str, str]:
+    path = account_scope.private_state_file(VOICE_CACHE)
     try:
-        with open(VOICE_CACHE, encoding="utf-8") as f:
+        with path.open(encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return {}
@@ -37,11 +40,12 @@ def _load_voice_cache() -> dict[str, str]:
 def _save_voice_cache(cache: dict[str, str]) -> None:
     tmp_path = ""
     try:
-        fd, tmp_path = tempfile.mkstemp(prefix="voice_cache.", dir=SKILL_DIR)
+        path = account_scope.private_state_file(VOICE_CACHE, create=True)
+        fd, tmp_path = tempfile.mkstemp(prefix="voice_cache.", dir=path.parent)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(cache, f, ensure_ascii=False, indent=1)
         os.chmod(tmp_path, 0o600)
-        os.replace(tmp_path, VOICE_CACHE)
+        os.replace(tmp_path, path)
     except OSError:
         if tmp_path:
             try:
@@ -105,9 +109,9 @@ def transcribe_server_ids(server_ids: list[str], model: str = DEFAULT_MODEL,
                 text = _transcribe_wav(wav, lang="zh", model=model)
                 if text:
                     new[sid] = text
-                print(f"  [{i}/{total}] {text[:40]}", file=sys.stderr)
+                print(f"  [{i}/{total}] 完成", file=sys.stderr)
             except Exception as e:
-                print(f"  [{i}/{total}] svr_id={sid} 失败: {e}", file=sys.stderr)
+                print(f"  [{i}/{total}] 失败 ({type(e).__name__})", file=sys.stderr)
     if use_cache and new:
         cache.update(new)
         _save_voice_cache(cache)

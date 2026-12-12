@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+for python in .venv/bin/python .venv/Scripts/python.exe python3 python; do
+    if command -v "$python" >/dev/null 2>&1; then
+        exec "$python" tools/check_private_files.py --staged
+    fi
+done
+echo "A Python interpreter is required for the private file check." >&2
+exit 1

@@ -48,6 +48,7 @@ def decrypted_dir(tmp_path):
     )
     c.commit(); c.close()
 
+    own_test_files(root, storage.parent, storage, *storage.rglob("*.db"))
     return str(root)
 
 
@@ -60,3 +61,29 @@ def win_backend(monkeypatch, decrypted_dir):
     import db
     db.reset_caches()
     return decrypted_dir
+
+
+def own_test_files(*paths):
+    """Elevated Windows CI creates Administrators-owned fixtures. Give only fresh test files to the caller."""
+    import os
+    if os.name != "nt":
+        return
+    import tempfile
+    from pathlib import Path
+
+    import win32api
+    import win32con
+    import win32security as sec
+    token = sec.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+    try:
+        owner = sec.GetTokenInformation(token, sec.TokenUser)[0]
+    finally:
+        token.Close()
+    for item in paths:
+        path = Path(item)
+        assert path.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
+        assert not path.is_symlink()
+        entry = sec.GetFileSecurity(str(path), sec.OWNER_SECURITY_INFORMATION)
+        if entry.GetSecurityDescriptorOwner() != owner:
+            entry.SetSecurityDescriptorOwner(owner, False)
+            sec.SetFileSecurity(str(path), sec.OWNER_SECURITY_INFORMATION, entry)
