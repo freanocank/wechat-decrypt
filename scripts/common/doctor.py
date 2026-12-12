@@ -66,7 +66,7 @@ def _mcp_api_check() -> Check:
             "dependency:mcp-api",
             "warn",
             f"FastMCP v1 API unavailable: {exc}",
-            "Run setup again to install mcp>=1,<2",
+            "Run setup again to install mcp>=1.30.0,<2",
         )
     return Check("dependency:mcp-api", "ok", "FastMCP v1 API available")
 

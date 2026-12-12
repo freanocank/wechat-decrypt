@@ -67,7 +67,7 @@ echo "  sqlcipher: $(command -v sqlcipher)"
 
 echo "[3/6] 安装 Python 依赖..."
 "$PYTHON" -m pip install --upgrade pip
-"$PYTHON" -m pip install "mcp[cli]>=1.0,<2" frida-tools zstandard cryptography requests
+"$PYTHON" -m pip install "mcp[cli]>=1.30.0,<2" frida-tools zstandard cryptography requests
 if [ "$WITH_VOICE" -eq 1 ] && [ "$(uname -m)" = "arm64" ]; then
     "$PYTHON" -m pip install pilk mlx-whisper
 elif [ "$WITH_VOICE" -eq 1 ]; then

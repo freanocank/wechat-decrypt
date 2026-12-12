@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Read-only MCP server for local WeChat 4.x history on macOS and Windows"
 requires-python = ">=3.10"
 dependencies = [
-    "mcp[cli]>=1.0.0,<2",
+    "mcp[cli]>=1.30.0,<2",
     "pywin32>=308; sys_platform == 'win32'",
 ]
 
