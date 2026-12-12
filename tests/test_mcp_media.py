@@ -387,3 +387,41 @@ def test_embedded_server_imports_without_working_directory(tmp_path):
                                      cwd=tmp_path, env={**os.environ, 'WECHAT_MCP_MODE': 'full'},
                                      timeout=45)
     assert output.strip() == b'9'
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows stdio and SQLite mirror')
+def test_windows_excel_after_stdio_reader_starts(win_backend, tmp_path):
+    """An in-process call misses Windows DLL loading while stdin is in use."""
+    import json
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    openpyxl = pytest.importorskip('openpyxl')
+    pytest.importorskip('numpy')
+    source = tmp_path / 'original'
+    account = next(Path(win_backend).iterdir()).name
+    (source / account / 'db_storage').mkdir(parents=True)
+    files = source / account / 'msg/file/2026-01'
+    files.mkdir(parents=True)
+    workbook = openpyxl.Workbook()
+    workbook.active.append(['units', 340])
+    workbook.save(files / 'report.xlsx')
+    workbook.close()
+    own_test_files(source, *source.rglob('*'))
+    params = StdioServerParameters(
+        command=sys.executable, args=['-I', str(Path(__file__).resolve().parents[1] / 'server.py')],
+        env={'WECHAT_ACCOUNT': account, 'WECHAT_DECRYPTED_DIR': str(win_backend),
+             'WECHAT_DATA_ROOT': str(source), 'WECHAT_MCP_MODE': 'full'},
+    )
+
+    async def verify():
+        async with stdio_client(params) as pair, ClientSession(*pair) as client:
+            await client.initialize()
+            await client.list_tools()
+            result = await client.call_tool('wechat_read_received_file', {'name': 'report.xlsx'})
+            assert not result.isError
+            data = json.loads(result.content[0].text)
+            assert '340' in data['content']
+            assert 'export_path' not in data
+
+    asyncio.run(asyncio.wait_for(verify(), timeout=60))

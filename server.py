@@ -112,4 +112,11 @@ def wechat_read_received_file(name: str, limit: int = 8000, file_id: str = "", e
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32" and _MCP_MODE == "full":
+        # Loading NumPy's native extension from openpyxl after the Windows
+        # stdio reader starts can block indefinitely in embedded Python.
+        try:
+            import numpy  # noqa: F401
+        except (ImportError, OSError):
+            pass  # The base tools do not require NumPy.
     mcp.run()
