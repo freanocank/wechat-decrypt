@@ -204,33 +204,80 @@ def image_messages(contact, days=7, limit=3, include_index_only=False):
         item = {'message': _meta(row), 'images': []}
         links, reason = index.resolve(row)
         item['status'] = reason or 'file_missing_or_unreadable'
-        # Prefer the regular image, then the high-res variant, then a thumbnail.
-        for link in sorted(links, key=lambda r: ('_t.' in r['file_name'], '_h.' in r['file_name'])):
-            if account is None:
-                item['status'] = 'attachment_directory_missing'
-                break
-            try:
-                image, error = _read_image(link, account, remaining)
-            except (OSError, RuntimeError):
-                continue
-            if error:
+        if links and account is None:
+            item['status'] = 'attachment_directory_missing'
+        elif links:
+            image, source, error = _message_image(index, row, links, account, remaining)
+            if image:
+                size = len(image['data'])
+                remaining -= size
+                info = {'index': len(images), 'bytes': size, 'mime_type': 'image/' + image['format']}
+                if source:
+                    info['source'] = source
+                item['images'].append(info)
+                item['status'] = 'resolved'
+                images.append(image)
+            else:
                 item['status'] = error
-                continue
-            size = len(image['data'])
-            remaining -= size
-            item['images'].append({'index': len(images), 'bytes': size, 'mime_type': 'image/' + image['format']})
-            item['status'] = 'resolved'
-            images.append(image)
-            break
         summary['messages'].append(item)
     summary['image_count'] = len(images)
     return {'summary': summary, 'images': images}
 
 
-def _read_image(link, account, remaining):
-    source, reason = media_manifest.image_source(link, account)
-    if not source:
-        return None, reason
+def _message_image(index, row, links, account, remaining):
+    """Try registered attachments before WeChat's message-specific local previews."""
+    error = 'file_missing_or_unreadable'
+    for link in sorted(links, key=lambda r: ('_t.' in r['file_name'], '_h.' in r['file_name'])):
+        path, reason = media_manifest.image_source(link, account)
+        if not path:
+            return None, None, reason
+        try:
+            image, error = _read_image(path, account, remaining)
+        except PermissionError:
+            return None, None, 'file_missing_or_unreadable'
+        except (OSError, RuntimeError):
+            continue
+        if image:
+            return image, None, None
+
+    # ImageTemp has no server ID. A local ID and timestamp can repeat across
+    # shards, so require one unambiguous resource and a real message row.
+    key = str(row['local_id']), int(row['create_time'])
+    if (error not in ('encrypted_unsupported', 'file_missing_or_unreadable')
+            or row.get('_resource_only') or not int(row.get('server_id') or 0)
+            or len(index.resources.get(key, ())) != 1):
+        return None, None, error
+
+    # ImageIndex restricts dir1 to the selected conversation's digest.
+    month = time.strftime('%Y-%m', time.localtime(key[1]))
+    folder = account / 'cache' / month / 'Message' / links[0]['dir1_name'] / 'ImageTemp'
+    prefix = f'{int(row["local_id"])}_{key[1]}_'
+    for suffix, source in (('hd_temp', 'image_cache_hd'), ('mid_temp_convert', 'image_cache_mid')):
+        try:
+            image, reason = _read_image(folder / (prefix + suffix), account, remaining)
+        except PermissionError:
+            break
+        except (OSError, RuntimeError):
+            continue
+        if image:
+            if _preview_complete(image):
+                return image, source, None
+            error = 'incomplete_cache_image'
+        elif reason != 'unsupported_image_format':
+            error = reason
+    return None, None, error
+
+
+def _preview_complete(image):
+    """A temporary download can have a valid header but no end marker yet."""
+    data = image['data']
+    if image['format'] == 'webp':
+        return int.from_bytes(data[4:8], 'little') + 8 == len(data)
+    endings = {'png': b'\x00\x00\x00\x00IEND\xae\x42\x60\x82', 'jpeg': b'\xff\xd9', 'gif': b';'}
+    return data.endswith(endings[image['format']])
+
+
+def _read_image(source, account, remaining):
     try:
         data = read_local_bytes(account, source, min(remaining, IMAGE_MAX_BYTES))
     except ValueError:

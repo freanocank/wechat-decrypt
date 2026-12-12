@@ -16,7 +16,11 @@ Use these tools for a small, authorized request. All three follow `WECHAT_MCP_MO
 | `wechat_transcribe_voice(contact, days=7, limit=10)` | The newest matching voice messages, oldest first, up to 20. Returns the time, direction, transcription or availability status. Uses the existing account cache. |
 | `wechat_read_received_file(name, limit=8000, file_id="", export=false)` | Text from one file in the account’s `msg/file` tree, up to 20,000 characters and 100 MiB input. Prefer a complete filename. Resolve duplicates with the returned folder, size and `file_id`. |
 
-The image tool reads indexed JPEG, PNG, GIF and WebP. A local FFmpeg with HEVC support can preview compatible static WXGF images. Only use `include_index_only=true` when explicitly asked to include index records missing from message history. These carry `message_row_missing` and an unknown direction. Missing or encrypted files provide a status. Use the archive workflow for manual file mapping and videos.
+The image tool reads indexed JPEG, PNG, GIF and WebP. A local FFmpeg with HEVC support can preview compatible static WXGF images.
+
+When an indexed attachment is missing or encrypted, MCP can also return a readable local WeChat preview. This requires a matching message, a unique resource, and the exact conversation, local ID and timestamp. A preview is identified by `images[].source` (`image_cache_hd` or `image_cache_mid`). It may differ in quality from the original. A partial download can report `incomplete_cache_image`. The tool does not decrypt encrypted images.
+
+Only use `include_index_only=true` when explicitly asked to include index records missing from message history. These carry `message_row_missing` and an unknown direction. Missing or encrypted files provide a status. Use the archive workflow for manual file mapping and videos.
 
 For new transcripts, install the platform voice dependencies described below. MCP uses a locally cached large-v3 model or a cached MLX large-v3-turbo on macOS. A partial cache or missing backend leaves uncached messages unavailable. OPUS_RAW requires FFmpeg on PATH. SILK needs `pilk`.
 

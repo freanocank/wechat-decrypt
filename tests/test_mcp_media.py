@@ -102,6 +102,79 @@ def test_image_tool_resolves_actual_index_and_returns_bytes(indexed):
     assert 'path' not in str(result['summary'])
 
 
+def _preview_fixture(indexed, stamp, *, content=b'opaque', insert=True):
+    import contacts, db
+    row, _ = indexed.add(local_id=100, server_id=9000, stamp=stamp, content=content)
+    if insert:
+        with sqlite3.connect(row['_db']) as connection:
+            connection.execute(f'DELETE FROM {SAMPLE_TABLE}')
+            connection.execute(f'INSERT INTO {SAMPLE_TABLE} VALUES (100,9000,?,3,1,?)',
+                               (stamp, bytes.fromhex(row['msg_hex'])))
+    contacts.invalidate_cache()
+    db.reset_caches()
+    month = time.strftime('%Y-%m', time.localtime(stamp))
+    folder = indexed.source / 'cache' / month / 'Message' / SAMPLE_TABLE[4:] / 'ImageTemp'
+    folder.mkdir(parents=True)
+    return folder / f'100_{stamp}_hd_temp', folder / f'100_{stamp}_mid_temp_convert'
+
+
+@pytest.mark.parametrize('variant', ['original', 'hd', 'mid'])
+def test_image_preview_priority_and_source(indexed, monkeypatch, variant):
+    import mcp_media, wxgf
+    original = PNG + b'original' if variant == 'original' else b'opaque'
+    hd, mid = _preview_fixture(indexed, int(time.time()), content=original)
+    hd.write_bytes(PNG if variant != 'mid' else PNG[:-12])
+    mid.write_bytes(b'wxgf synthetic')
+    own_test_files(*indexed.source.rglob('*'))
+
+    def decode(data):
+        assert variant == 'mid' and data == b'wxgf synthetic'
+        return PNG
+
+    monkeypatch.setattr(wxgf, 'decode', decode)
+    result = mcp_media.image_messages(SAMPLE_WXID, days=1, limit=1)
+    assert result['images'] == [{'data': original if variant == 'original' else PNG, 'format': 'png'}]
+    item = result['summary']['messages'][0]
+    assert item['status'] == 'resolved'
+    assert item['images'][0].get('source') == (None if variant == 'original' else 'image_cache_' + variant)
+    assert str(indexed.source) not in str(result['summary'])
+
+
+@pytest.mark.parametrize('case', ['partial', 'collision', 'wrong_chat', 'wrong_time', 'wrong_id',
+                                  'resource_only', 'oversized', 'link'])
+def test_image_preview_is_bound_to_one_complete_message(indexed, monkeypatch, case):
+    import mcp_media
+    stamp = int(time.time())
+    hd, _ = _preview_fixture(indexed, stamp, insert=case != 'resource_only')
+    expected = 'encrypted_unsupported'
+    if case == 'collision':
+        indexed.add(local_id=100, server_id=9001, stamp=stamp, identifier='b' * 32)
+    elif case == 'wrong_chat':
+        hd = hd.parents[2] / ('b' * 32) / 'ImageTemp' / hd.name
+        hd.parent.mkdir(parents=True)
+    elif case == 'wrong_time':
+        hd = hd.with_name(f'100_{stamp-1}_hd_temp')
+    elif case == 'wrong_id':
+        hd = hd.with_name(f'101_{stamp}_hd_temp')
+    elif case == 'partial':
+        expected = 'incomplete_cache_image'
+    elif case == 'oversized':
+        expected = 'image_too_large'
+        monkeypatch.setattr(mcp_media, 'IMAGE_MAX_BYTES', len(PNG) - 1)
+    if case == 'link':
+        if os.name == 'nt':
+            pytest.skip('Link creation can require privileges on Windows')
+        target = indexed.output / 'outside.png'
+        target.write_bytes(PNG)
+        hd.symlink_to(target)
+    else:
+        hd.write_bytes(PNG[:-12] if case == 'partial' else PNG)
+    own_test_files(*(p for p in indexed.source.rglob('*') if not p.is_symlink()))
+    result = mcp_media.image_messages(SAMPLE_WXID, days=1, limit=1, include_index_only=case == 'resource_only')
+    assert result['images'] == []
+    assert result['summary']['messages'][0]['status'] == expected
+
+
 def test_image_tool_recovers_resource_when_message_row_is_missing(indexed):
     import contacts, db, mcp_media
     indexed.add(local_id=100, server_id=9000, stamp=int(time.time()))
