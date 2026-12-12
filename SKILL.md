@@ -1,9 +1,9 @@
 ---
-name: wechat-decrypt
+name: wechat-data-export
 description: Read, search, summarize, export, and transcribe a user's own local WeChat 4.x history on macOS or Windows; diagnose local setup and access scope. Use for WeChat messages, chats, contacts, and local archives. Do not use for remote accounts or devices the user is not authorized to access.
 ---
 
-# WeChat local history
+# WeChat Data Export
 
 Operate only on local WeChat data the user is authorized to access. Keep keys, decrypted databases, voice caches, and exports local. Never print a raw key or include one in chat, logs, commands, or reports.
 

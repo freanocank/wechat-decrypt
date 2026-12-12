@@ -1,6 +1,6 @@
 # WeChat Data Export
 
-[![tests](https://github.com/freanocank/wechat-decrypt/actions/workflows/tests.yml/badge.svg)](https://github.com/freanocank/wechat-decrypt/actions/workflows/tests.yml)
+[![tests](https://github.com/freanocank/wechat-data-export/actions/workflows/tests.yml/badge.svg)](https://github.com/freanocank/wechat-data-export/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 
@@ -9,6 +9,8 @@
 在 macOS 和 Windows 本机检索、转写和导出本人有权访问的微信 4.x 聊天记录。可选择图片和视频嵌入离线 HTML。支持独立命令行、[Codex Skill](https://developers.openai.com/codex/skills) 和可选的 [MCP 服务](https://developers.openai.com/codex/mcp)。
 
 本项目由第三方独立维护，与腾讯无隶属关系。代码包含本地数据库解密和客户端密钥读取组件。详见[安全与授权说明](SECURITY.md)。
+
+技能标识为 `wechat-data-export`，MCP 服务名仍为 `wechat`。已有安装可继续使用原来的 `wechat-decrypt` 目录。
 
 ## 能力
 
@@ -38,7 +40,7 @@ bash setup.sh
 .venv/bin/python scripts/common/doctor.py --json
 ```
 
-安装脚本会创建隔离的 `.venv`、安装 SQLCipher 与 Python 依赖、把当前仓库链接到 `$HOME/.agents/skills/wechat-decrypt`，并向 Codex 注册 `wechat` stdio MCP。旧 `$HOME/.codex/skills/wechat-decrypt` 中缺失的密钥和本地缓存会被迁移，但绝不覆盖当前文件。如果用户 Skill 已指向其他仓库，先检查旧目录，再执行 `bash setup.sh --upgrade`；旧路径会保留为带时间戳的备份。
+安装脚本会创建隔离的 `.venv`、安装 SQLCipher 与 Python 依赖、把当前仓库链接到 `$HOME/.agents/skills/wechat-data-export`，并向 Codex 注册 `wechat` stdio MCP。旧 `$HOME/.codex/skills/wechat-decrypt` 中缺失的密钥和本地缓存会被迁移，但绝不覆盖当前文件。如果用户 Skill 已指向其他仓库，先检查旧目录，再执行 `bash setup.sh --upgrade`；旧路径会保留为带时间戳的备份。
 
 普通安装保持轻量。仅在需要本地语音转写时执行 `bash setup.sh --with-voice`；它会安装较大的 ML 运行库，但不会下载约 3 GB 的模型。
 
@@ -134,11 +136,11 @@ bash -n setup.sh scripts/macos/extract_key.sh
 
 ## 贡献与致谢
 
-感谢所有[代码贡献者](https://github.com/freanocank/wechat-decrypt/graphs/contributors)，也感谢通过问题报告和方案建议帮助改进项目的贡献者。具体贡献包括：
+感谢所有[代码贡献者](https://github.com/freanocank/wechat-data-export/graphs/contributors)，也感谢通过问题报告和方案建议帮助改进项目的贡献者。具体贡献包括：
 
-- [@Allen-CDA](https://github.com/Allen-CDA)：诊断 Windows 微信 4.1.12.55 密钥提取失败问题，并提供多 SHA-512 入口挂钩与进程检测优化建议（[#1](https://github.com/freanocank/wechat-decrypt/issues/1)）。
-- [@Lee-Juntong](https://github.com/Lee-Juntong)：贡献完整文本保留、查询参数校验与流式读取、会话列表分页、Windows 自定义数据目录与附件定位、SQLCipher 逐页认证及已提交 WAL 快照支持（[#7](https://github.com/freanocank/wechat-decrypt/pull/7)、[#8](https://github.com/freanocank/wechat-decrypt/pull/8)、[#9](https://github.com/freanocank/wechat-decrypt/pull/9)、[#10](https://github.com/freanocank/wechat-decrypt/pull/10)、[#11](https://github.com/freanocank/wechat-decrypt/pull/11)、[#12](https://github.com/freanocank/wechat-decrypt/pull/12)、[#13](https://github.com/freanocank/wechat-decrypt/pull/13)、[#14](https://github.com/freanocank/wechat-decrypt/pull/14)）。
-- [@ShiTan-677](https://github.com/ShiTan-677)：贡献按数据库分片解析发送者、联系人唯一匹配与附件导出防覆盖修复（[#3](https://github.com/freanocank/wechat-decrypt/pull/3)、[#4](https://github.com/freanocank/wechat-decrypt/pull/4)、[#5](https://github.com/freanocank/wechat-decrypt/pull/5)），并提出逐消息本地媒体清单与聊天导出图片关联方案（[#6](https://github.com/freanocank/wechat-decrypt/issues/6)）。
+- [@Allen-CDA](https://github.com/Allen-CDA)：诊断 Windows 微信 4.1.12.55 密钥提取失败问题，并提供多 SHA-512 入口挂钩与进程检测优化建议（[#1](https://github.com/freanocank/wechat-data-export/issues/1)）。
+- [@Lee-Juntong](https://github.com/Lee-Juntong)：贡献完整文本保留、查询参数校验与流式读取、会话列表分页、Windows 自定义数据目录与附件定位、SQLCipher 逐页认证及已提交 WAL 快照支持（[#7](https://github.com/freanocank/wechat-data-export/pull/7)、[#8](https://github.com/freanocank/wechat-data-export/pull/8)、[#9](https://github.com/freanocank/wechat-data-export/pull/9)、[#10](https://github.com/freanocank/wechat-data-export/pull/10)、[#11](https://github.com/freanocank/wechat-data-export/pull/11)、[#12](https://github.com/freanocank/wechat-data-export/pull/12)、[#13](https://github.com/freanocank/wechat-data-export/pull/13)、[#14](https://github.com/freanocank/wechat-data-export/pull/14)）。
+- [@ShiTan-677](https://github.com/ShiTan-677)：贡献按数据库分片解析发送者、联系人唯一匹配与附件导出防覆盖修复（[#3](https://github.com/freanocank/wechat-data-export/pull/3)、[#4](https://github.com/freanocank/wechat-data-export/pull/4)、[#5](https://github.com/freanocank/wechat-data-export/pull/5)），并提出逐消息本地媒体清单与聊天导出图片关联方案（[#6](https://github.com/freanocank/wechat-data-export/issues/6)）。
 
 ## License
 

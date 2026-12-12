@@ -6,10 +6,15 @@ param(
 $ErrorActionPreference = "Stop"
 $SkillDir = (Resolve-Path (Split-Path -Parent $MyInvocation.MyCommand.Path)).Path
 $VenvDir = Join-Path $SkillDir ".venv"
-$UserSkillDir = Join-Path $HOME ".agents\skills\wechat-decrypt"
+$UserSkillDir = Join-Path $HOME ".agents\skills\wechat-data-export"
+$OldSkillDir = Join-Path $HOME ".agents\skills\wechat-decrypt"
+# Keep a prior installation in place and avoid creating a duplicate skill.
+if (-not (Test-Path -LiteralPath $UserSkillDir) -and (Test-Path -LiteralPath $OldSkillDir)) {
+    $UserSkillDir = $OldSkillDir
+}
 $LegacySkillDir = Join-Path $HOME ".codex\skills\wechat-decrypt"
 $BackupRoot = Join-Path $HOME ".agents\backups"
-Write-Host "=== WeChat Decrypt 安装（Windows / Codex）==="
+Write-Host "=== WeChat Data Export 安装（Windows / Codex）==="
 
 $BootstrapPython = (Get-Command python -ErrorAction Stop).Source
 & $BootstrapPython -c "import sys; raise SystemExit(sys.version_info < (3, 10))"
@@ -49,7 +54,7 @@ if (Test-Path $UserSkillDir) {
     } else {
         $Stamp = Get-Date -Format "yyyyMMddHHmmss"
         New-Item -ItemType Directory -Force -Path $BackupRoot | Out-Null
-        $BackupSkillDir = Join-Path $BackupRoot "wechat-decrypt.$Stamp.$PID"
+        $BackupSkillDir = Join-Path $BackupRoot "wechat-data-export.$Stamp.$PID"
         Move-Item -LiteralPath $UserSkillDir -Destination $BackupSkillDir
         New-Item -ItemType Junction -Path $UserSkillDir -Target $SkillDir | Out-Null
         $NewLinkCreated = $true

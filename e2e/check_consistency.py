@@ -59,11 +59,9 @@ def _default_skill_dir() -> Path | None:
     """
     env = os.environ.get("WECHAT_SKILL_DIR")
     candidates = ([Path(env).expanduser()] if env else []) + [
-        Path("~/.grok/skills/wechat-decrypt").expanduser(),
-        Path("~/.kimi-code/skills/wechat-decrypt").expanduser(),
-        Path("~/.agents/skills/wechat-decrypt").expanduser(),
-        Path("~/.codex/skills/wechat-decrypt").expanduser(),
-        Path("~/.claude/skills/wechat-decrypt").expanduser(),
+        Path.home() / host / "skills" / name
+        for name in ("wechat-data-export", "wechat-decrypt")
+        for host in (".grok", ".kimi-code", ".agents", ".codex", ".claude")
     ]
     for path in candidates:
         if not path.is_dir():
@@ -103,7 +101,7 @@ def check_vendored(wecom_repo: Path) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--skill-dir", type=Path, help="Installed wechat-decrypt directory")
+    parser.add_argument("--skill-dir", type=Path, help="Installed WeChat Data Export directory")
     parser.add_argument(
         "--with-vendored",
         action="store_true",

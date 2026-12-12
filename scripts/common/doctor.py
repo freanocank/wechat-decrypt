@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only environment diagnostics for wechat-decrypt."""
+"""Read-only environment diagnostics for WeChat Data Export."""
 
 import argparse
 import glob
@@ -180,7 +180,11 @@ def _codex_mcp_check(skill_dir: str) -> Check:
 
 
 def _skill_discovery_check(skill_dir: str) -> Check:
-    official = os.path.expanduser("~/.agents/skills/wechat-decrypt")
+    base = os.path.expanduser("~/.agents/skills")
+    official = os.path.join(base, "wechat-data-export")
+    previous = os.path.join(base, "wechat-decrypt")
+    if not os.path.lexists(official) and os.path.lexists(previous):
+        official = previous
     if _same_path(official, skill_dir):
         return Check("skill", "ok", f"Discoverable at {official}")
     return Check(
@@ -339,7 +343,7 @@ def _human(checks: list[Check]) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Diagnose a wechat-decrypt installation")
+    parser = argparse.ArgumentParser(description="Diagnose a WeChat Data Export installation")
     parser.add_argument("--json", action="store_true", help="Output structured JSON")
     args = parser.parse_args()
     checks = collect_checks()

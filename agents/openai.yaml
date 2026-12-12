@@ -1,4 +1,4 @@
 interface:
-  display_name: "WeChat Decrypt"
+  display_name: "WeChat Data Export"
   short_description: "Search and export your local WeChat history"
-  default_prompt: "Use $wechat-decrypt to summarize my recent local WeChat messages."
+  default_prompt: "Use $wechat-data-export to summarize my recent local WeChat messages."

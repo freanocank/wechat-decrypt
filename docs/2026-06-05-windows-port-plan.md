@@ -1,4 +1,4 @@
-# WeChat Decrypt — Windows 移植 实现计划
+# WeChat Data Export — Windows 移植 实现计划
 
 [移植设计](2026-06-05-windows-port-design.md) · 2026-06-05
 

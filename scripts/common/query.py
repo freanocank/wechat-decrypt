@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""wechat-decrypt 命令行查询入口（唯一 entry；MCP server 为可选薄层,内部调这里）。
+"""WeChat Data Export 命令行查询入口（唯一 entry；MCP server 为可选薄层,内部调这里）。
 
 子命令(统一 --json 可输出结构化):
   list                        列出所有会话
@@ -573,7 +573,7 @@ def _human(cmd: str, r) -> str:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="wechat-decrypt 命令行查询")
+    ap = argparse.ArgumentParser(description="WeChat Data Export 命令行查询")
     base = argparse.ArgumentParser(add_help=False)
     base.add_argument("--json", action="store_true", help="结构化 JSON 输出")
     sub = ap.add_subparsers(dest="cmd", required=True)

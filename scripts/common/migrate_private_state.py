@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Migrate private wechat-decrypt state without overwriting existing data."""
+"""Migrate private WeChat Data Export state without overwriting existing data."""
 
 import argparse
 import json

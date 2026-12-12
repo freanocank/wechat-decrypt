@@ -1,4 +1,4 @@
-# WeChat Decrypt Skill — Windows 移植设计
+# WeChat Data Export Skill — Windows 移植设计
 
 2026-06-05 的设计记录。当前安装与升级方式见 [Windows 指南](../references/windows.md)。
 

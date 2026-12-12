@@ -3,7 +3,12 @@ set -euo pipefail
 
 SKILL_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 VENV_DIR="$SKILL_DIR/.venv"
-USER_SKILL_DIR="$HOME/.agents/skills/wechat-decrypt"
+USER_SKILL_DIR="$HOME/.agents/skills/wechat-data-export"
+OLD_SKILL_DIR="$HOME/.agents/skills/wechat-decrypt"
+# Keep a prior installation in place and avoid creating a duplicate skill.
+if [ ! -e "$USER_SKILL_DIR" ] && [ ! -L "$USER_SKILL_DIR" ] && { [ -e "$OLD_SKILL_DIR" ] || [ -L "$OLD_SKILL_DIR" ]; }; then
+    USER_SKILL_DIR="$OLD_SKILL_DIR"
+fi
 LEGACY_SKILL_DIR="$HOME/.codex/skills/wechat-decrypt"
 BACKUP_ROOT="$HOME/.agents/backups"
 UPGRADE=0
@@ -26,7 +31,7 @@ if [[ "$(uname)" != "Darwin" ]]; then
     exit 1
 fi
 
-echo "=== WeChat Decrypt 安装（macOS / Codex）==="
+echo "=== WeChat Data Export 安装（macOS / Codex）==="
 echo "目录: $SKILL_DIR"
 echo ""
 
@@ -85,7 +90,7 @@ if [ -e "$USER_SKILL_DIR" ] || [ -L "$USER_SKILL_DIR" ]; then
         echo "  已链接: $USER_SKILL_DIR"
     else
         mkdir -p "$BACKUP_ROOT"
-        BACKUP_SKILL_DIR="$BACKUP_ROOT/wechat-decrypt.$(date +%Y%m%d%H%M%S).$$"
+        BACKUP_SKILL_DIR="$BACKUP_ROOT/wechat-data-export.$(date +%Y%m%d%H%M%S).$$"
         mv "$USER_SKILL_DIR" "$BACKUP_SKILL_DIR"
         ln -s "$SKILL_DIR" "$USER_SKILL_DIR"
         NEW_LINK_CREATED=1

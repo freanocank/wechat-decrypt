@@ -8,7 +8,9 @@ From PowerShell in the skill checkout:
 powershell -File setup.ps1
 ```
 
-Setup creates `.venv`, installs dependencies, safely creates a junction at `$HOME\.agents\skills\wechat-decrypt`, migrates missing private files from the legacy `$HOME\.codex\skills\wechat-decrypt` copy, and registers the `wechat` stdio MCP server with Codex. It never overwrites a private file or duplicates an existing plaintext mirror.
+Existing installations can keep their original `wechat-decrypt` skill directory. New installations use `wechat-data-export`.
+
+Setup creates `.venv`, installs dependencies, safely creates a junction at `$HOME\.agents\skills\wechat-data-export`, migrates missing private files from the legacy `$HOME\.codex\skills\wechat-decrypt` copy, and registers the `wechat` stdio MCP server with Codex. It never overwrites a private file or duplicates an existing plaintext mirror.
 
 Ordinary setup omits the sizeable voice stack. Install it only for transcription with `powershell -File setup.ps1 -WithVoice`; this does not download the model.
 

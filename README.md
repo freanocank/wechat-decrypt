@@ -1,6 +1,6 @@
 # WeChat Data Export
 
-[![tests](https://github.com/freanocank/wechat-decrypt/actions/workflows/tests.yml/badge.svg)](https://github.com/freanocank/wechat-decrypt/actions/workflows/tests.yml)
+[![tests](https://github.com/freanocank/wechat-data-export/actions/workflows/tests.yml/badge.svg)](https://github.com/freanocank/wechat-data-export/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 
@@ -9,6 +9,8 @@ English | [中文](README_ZH.md)
 Search, transcribe and export your authorized WeChat 4.x chat history on macOS and Windows. Choose which pictures and videos to include in an offline HTML archive. Use the CLI directly or connect the optional [MCP server](https://developers.openai.com/codex/mcp) and [Codex skill](https://developers.openai.com/codex/skills).
 
 This independent project is unaffiliated with Tencent. It includes local database decryption and components that access client key material. See [access and data handling](SECURITY.md).
+
+The skill ID is `wechat-data-export`. The MCP server still uses `wechat`. Existing installations may keep the `wechat-decrypt` directory.
 
 ## What it does
 
@@ -38,7 +40,7 @@ bash setup.sh
 .venv/bin/python scripts/common/doctor.py --json
 ```
 
-Setup creates an isolated `.venv`, installs SQLCipher and Python dependencies, links the checkout at `$HOME/.agents/skills/wechat-decrypt`, and registers the `wechat` stdio MCP server with Codex. Missing keys and local caches are migrated from the legacy `$HOME/.codex/skills/wechat-decrypt` copy without overwriting current files. If the user-skill path points to another checkout, inspect it first and then run `bash setup.sh --upgrade`; the previous path is retained as a timestamped backup.
+Setup creates an isolated `.venv`, installs SQLCipher and Python dependencies, links the checkout at `$HOME/.agents/skills/wechat-data-export`, and registers the `wechat` stdio MCP server with Codex. Missing keys and local caches are migrated from the legacy `$HOME/.codex/skills/wechat-decrypt` copy without overwriting current files. If the user-skill path points to another checkout, inspect it first and then run `bash setup.sh --upgrade`; the previous path is retained as a timestamped backup.
 
 Core setup stays lightweight. Install the optional local voice stack only when needed with `bash setup.sh --with-voice`; this installs sizeable ML libraries but not the approximately 3 GB model.
 
@@ -137,11 +139,11 @@ Real-data checks are documented in [e2e/README.md](e2e/README.md). The Skill ent
 
 ## Contributors and acknowledgments
 
-Thanks to all [code contributors](https://github.com/freanocank/wechat-decrypt/graphs/contributors) and everyone who helps through issue reports and design proposals. Contributions include:
+Thanks to all [code contributors](https://github.com/freanocank/wechat-data-export/graphs/contributors) and everyone who helps through issue reports and design proposals. Contributions include:
 
-- [@Allen-CDA](https://github.com/Allen-CDA) diagnosed the Windows WeChat 4.1.12.55 key-extraction failure and provided multi-entry SHA-512 hook and process-detection improvement suggestions ([#1](https://github.com/freanocank/wechat-decrypt/issues/1)).
-- [@Lee-Juntong](https://github.com/Lee-Juntong) contributed complete-text preservation, query validation and streaming, chat-list pagination, relocated Windows data and attachment paths, SQLCipher page authentication, and committed-WAL snapshots ([#7](https://github.com/freanocank/wechat-decrypt/pull/7), [#8](https://github.com/freanocank/wechat-decrypt/pull/8), [#9](https://github.com/freanocank/wechat-decrypt/pull/9), [#10](https://github.com/freanocank/wechat-decrypt/pull/10), [#11](https://github.com/freanocank/wechat-decrypt/pull/11), [#12](https://github.com/freanocank/wechat-decrypt/pull/12), [#13](https://github.com/freanocank/wechat-decrypt/pull/13), [#14](https://github.com/freanocank/wechat-decrypt/pull/14)).
-- [@ShiTan-677](https://github.com/ShiTan-677) contributed per-shard sender resolution, unambiguous contact selection, and collision-safe attachment export ([#3](https://github.com/freanocank/wechat-decrypt/pull/3), [#4](https://github.com/freanocank/wechat-decrypt/pull/4), [#5](https://github.com/freanocank/wechat-decrypt/pull/5)), and proposed per-message local media manifests and transcript image links ([#6](https://github.com/freanocank/wechat-decrypt/issues/6)).
+- [@Allen-CDA](https://github.com/Allen-CDA) diagnosed the Windows WeChat 4.1.12.55 key-extraction failure and provided multi-entry SHA-512 hook and process-detection improvement suggestions ([#1](https://github.com/freanocank/wechat-data-export/issues/1)).
+- [@Lee-Juntong](https://github.com/Lee-Juntong) contributed complete-text preservation, query validation and streaming, chat-list pagination, relocated Windows data and attachment paths, SQLCipher page authentication, and committed-WAL snapshots ([#7](https://github.com/freanocank/wechat-data-export/pull/7), [#8](https://github.com/freanocank/wechat-data-export/pull/8), [#9](https://github.com/freanocank/wechat-data-export/pull/9), [#10](https://github.com/freanocank/wechat-data-export/pull/10), [#11](https://github.com/freanocank/wechat-data-export/pull/11), [#12](https://github.com/freanocank/wechat-data-export/pull/12), [#13](https://github.com/freanocank/wechat-data-export/pull/13), [#14](https://github.com/freanocank/wechat-data-export/pull/14)).
+- [@ShiTan-677](https://github.com/ShiTan-677) contributed per-shard sender resolution, unambiguous contact selection, and collision-safe attachment export ([#3](https://github.com/freanocank/wechat-data-export/pull/3), [#4](https://github.com/freanocank/wechat-data-export/pull/4), [#5](https://github.com/freanocank/wechat-data-export/pull/5)), and proposed per-message local media manifests and transcript image links ([#6](https://github.com/freanocank/wechat-data-export/issues/6)).
 
 ## License
 

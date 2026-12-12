@@ -76,3 +76,16 @@ def test_mac_key_database_check_fails_without_message_database(tmp_path):
     check = doctor._mac_key_database_check(str(tmp_path), [str(tmp_path)])
 
     assert check.status == "fail"
+
+
+def test_skill_discovery_prefers_current_name_and_accepts_legacy(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    root = tmp_path / ".agents" / "skills"
+    old = root / "wechat-decrypt"
+    current = root / "wechat-data-export"
+    old.mkdir(parents=True)
+    assert doctor._skill_discovery_check(str(old)).status == "ok"
+    current.mkdir()
+    assert doctor._skill_discovery_check(str(current)).status == "ok"
+    assert doctor._skill_discovery_check(str(old)).status == "warn"

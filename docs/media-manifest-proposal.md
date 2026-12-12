@@ -1,6 +1,6 @@
 # Per-message local image manifest
 
-Implemented for [issue #6](https://github.com/tzwkb/wechat-decrypt/issues/6).
+Implemented for [issue #6](https://github.com/freanocank/wechat-data-export/issues/6).
 The filename retains the original proposal link; this document describes the
 shipping interface.
 

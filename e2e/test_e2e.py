@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""wechat-decrypt 端到端自测 —— 双端(macOS sqlcipher / Windows sqlite3)全功能。
+"""WeChat Data Export 端到端自测 —— 双端(macOS sqlcipher / Windows sqlite3)全功能。
 
 跑法: python test_e2e.py [--full]
   默认: 平台/key/解密/会话/query 子命令(轻量)
@@ -161,7 +161,7 @@ def t_export_chat():
 
 
 def main():
-    print(f"=== wechat-decrypt 端到端自测 ({platform.system()}, {'FULL' if FULL else '轻量'}) ===")
+    print(f"=== WeChat Data Export 端到端自测 ({platform.system()}, {'FULL' if FULL else '轻量'}) ===")
     for name, fn in [
         ("平台后端分派", t_platform), ("key 文件", t_key), ("解密+message库", t_message_dbs),
         ("contact 加载", t_contacts), ("Name2Id 会话", t_name2id),

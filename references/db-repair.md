@@ -17,7 +17,7 @@ Two facts make the repair possible:
 ## Triage
 
 ```bash
-SKILL_DIR=~/Desktop/Langlobal/wechat-decrypt   # or the installed skill directory
+SKILL_DIR=~/.agents/skills/wechat-data-export   # or the installed skill directory
 D="$HOME/Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files/<account>/db_storage"
 
 # Which shards are quarantined, and when
