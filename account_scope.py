@@ -202,6 +202,30 @@ def storage_roots(root=None, *, account=None):
     return [str(path) for path in choose_account(found, account=name)]
 
 
+def numbered_shards(storage, kind):
+    """List regular message or media databases under one selected account."""
+    if kind not in ("message", "media"):
+        raise ValueError("Unknown database family")
+    storage = Path(storage)
+    root = storage / "message"
+    for directory in (storage.parent, storage, root):
+        try:
+            info = directory.lstat()
+        except FileNotFoundError:
+            return []
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise PermissionError("Redirected database directory")
+    shards = []
+    for path in root.glob(f"{kind}_*.db"):
+        number = path.name[len(kind) + 1:-3]
+        if not number.isascii() or not number.isdigit():
+            continue
+        require_scope(path)
+        if path.is_file():
+            shards.append((int(number), str(path)))
+    return [path for _, path in sorted(shards)]
+
+
 def reject_redirects(root):
     """Do not let a recursive export follow redirected database subtrees."""
     for parent, dirs, files in os.walk(root, followlinks=False):

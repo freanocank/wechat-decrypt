@@ -118,17 +118,19 @@ def _preview_fixture(indexed, stamp, *, content=b'opaque', insert=True):
     return folder / f'100_{stamp}_hd_temp', folder / f'100_{stamp}_mid_temp_convert'
 
 
-@pytest.mark.parametrize('variant', ['original', 'hd', 'mid'])
+@pytest.mark.parametrize('variant', ['original', 'hd', 'mid', 'mid_unconverted'])
 def test_image_preview_priority_and_source(indexed, monkeypatch, variant):
     import mcp_media, wxgf
     original = PNG + b'original' if variant == 'original' else b'opaque'
     hd, mid = _preview_fixture(indexed, int(time.time()), content=original)
-    hd.write_bytes(PNG if variant != 'mid' else PNG[:-12])
+    hd.write_bytes(PNG[:-12] if variant.startswith('mid') else PNG)
+    if variant == 'mid_unconverted':
+        mid = mid.with_name(mid.name.removesuffix('_convert'))
     mid.write_bytes(b'wxgf synthetic')
     own_test_files(*indexed.source.rglob('*'))
 
     def decode(data):
-        assert variant == 'mid' and data == b'wxgf synthetic'
+        assert variant.startswith('mid') and data == b'wxgf synthetic'
         return PNG
 
     monkeypatch.setattr(wxgf, 'decode', decode)
@@ -136,7 +138,8 @@ def test_image_preview_priority_and_source(indexed, monkeypatch, variant):
     assert result['images'] == [{'data': original if variant == 'original' else PNG, 'format': 'png'}]
     item = result['summary']['messages'][0]
     assert item['status'] == 'resolved'
-    assert item['images'][0].get('source') == (None if variant == 'original' else 'image_cache_' + variant)
+    expected = None if variant == 'original' else 'image_cache_' + variant.split('_')[0]
+    assert item['images'][0].get('source') == expected
     assert str(indexed.source) not in str(result['summary'])
 
 

@@ -28,7 +28,8 @@ Set `PYTHON` to the selected interpreter. In a packaged runtime such as Hermes, 
 
 On Windows, use the equivalent venv Python path. Interpret `fail` as blocking and `warn` as optional/degraded:
 
-- `key` or `database` failure: read the matching platform reference below.
+- For a `key` or `database` failure, read the matching platform reference below.
+- On macOS, `key-database` reports how many numbered message and media databases are readable. If any fail, report the affected filenames and keep the originals intact.
 - For an unavailable MCP installation, use the CLI if authorized. Respect any explicit restriction on data access.
 - `voice-backend` warning: ordinary export works; install the optional platform voice stack only for transcription.
 - `voice-model` warning: ordinary export still works. Do not download the model without user approval.

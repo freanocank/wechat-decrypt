@@ -178,7 +178,7 @@ def _data_dir_signature() -> tuple[str, str, str | None]:
 
 
 def _message_db_candidates(data_dir: str) -> list[str]:
-    return sorted(glob.glob(os.path.join(data_dir, "message", "message_[0-9].db")))
+    return account_scope.numbered_shards(data_dir, "message")
 
 
 def find_data_dir() -> str:
@@ -283,17 +283,7 @@ def reset_caches() -> None:
 
 def get_media_dbs() -> list[str]:
     """Resolve numbered voice shards afresh for the selected account."""
-    root = Path(find_data_dir()) / "message"
-    if root.is_symlink():
-        raise PermissionError("Redirected media directory")
-    shards = []
-    for path in root.glob("media_*.db"):
-        suffix = path.stem[6:]
-        if not suffix.isascii() or not suffix.isdigit() or not path.is_file():
-            continue
-        account_scope.require_scope(path)
-        shards.append((int(suffix), str(path)))
-    return [path for _, path in sorted(shards)]
+    return account_scope.numbered_shards(find_data_dir(), "media")
 
 
 def get_media_db() -> str:

@@ -84,9 +84,13 @@ its native account format still depends on this index profile.
    cache files for filename guesses.
 
 Unknown schemas/protobuf profiles remain unresolved with an explicit reason.
-The exporter only copies supported plaintext images. Encrypted `.dat` originals
-remain `encrypted_unsupported`; image AES/XOR decoding is a separate feature, as
-specified in the issue. Video, file and voice export retain their existing behavior.
+The exporter copies supported plaintext images. For compatible static WXGF
+attachments, local FFmpeg decodes one HEVC frame into a PNG preview. Both input
+and preview are limited to 10 MiB. The exporter keeps the source unchanged.
+Missing FFmpeg, invalid WXGF data and oversized input produce
+`wxgf_decoder_unavailable`, `wxgf_decode_failed` and `image_too_large`, respectively.
+Encrypted `.dat` originals remain `encrypted_unsupported`. Video, file and voice
+export retain their existing behavior.
 
 ## Local data and verification
 

@@ -72,15 +72,15 @@ def _mcp_api_check() -> Check:
 
 
 def _mac_key_database_check(skill_dir: str, data_dirs: list[str]) -> Check:
-    databases = sorted(
-        database
-        for data_dir in data_dirs
-        for database in glob.glob(
-            os.path.join(data_dir, "message", "message_[0-9].db")
-        )
-        if os.path.isfile(database)
-    )
-    if not databases:
+    if len(data_dirs) != 1:
+        return Check("key-database", "fail", "Select one authorized WECHAT_ACCOUNT")
+    try:
+        shards = {kind: account_scope.numbered_shards(data_dirs[0], kind)
+                  for kind in ("message", "media")}
+    except OSError:
+        return Check("key-database", "fail", "Cannot verify local database paths",
+                     "Check the selected account and local database permissions")
+    if not shards["message"]:
         return Check(
             "key-database",
             "fail",
@@ -91,29 +91,34 @@ def _mac_key_database_check(skill_dir: str, data_dirs: list[str]) -> Check:
         "import crypto,db,sys; "
         "raise SystemExit(0 if db.test_key(crypto.load_key(), sys.argv[1]) else 1)"
     )
-    for database in databases:
-        try:
-            result = subprocess.run(
-                [sys.executable, "-c", probe, database],
-                cwd=skill_dir,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=12,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        if result.returncode == 0:
-            return Check(
-                "key-database",
-                "ok",
-                "Current key opens a message database",
-            )
-    return Check(
-        "key-database",
-        "fail",
-        "Current key cannot open any message database",
-        "Check authorized local access in references/macos.md",
-    )
+    readable = {"message": 0, "media": 0}
+    failed = []
+    for kind, databases in shards.items():
+        for database in databases:
+            try:
+                result = subprocess.run(
+                    [sys.executable, "-c", probe, database],
+                    cwd=skill_dir,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=12,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                result = None
+            if result is not None and result.returncode == 0:
+                readable[kind] += 1
+            else:
+                failed.append(os.path.basename(database))
+    detail = (f"Current key opens {readable['message']}/{len(shards['message'])} message "
+              f"and {readable['media']}/{len(shards['media'])} media shards")
+    if failed:
+        return Check(
+            "key-database",
+            "fail",
+            detail + ". Unreadable files include " + ", ".join(failed),
+            "Check authorized local access in references/macos.md. Keep all database files.",
+        )
+    return Check("key-database", "ok", detail)
 
 
 def _read_key(path: str) -> tuple[bool, str]:
@@ -293,7 +298,7 @@ def collect_checks(system: str | None = None, skill_dir: str = SKILL_DIR) -> lis
             decrypted = []
             for root in roots:
                 account_scope.reject_redirects(root)
-                decrypted.extend(glob.glob(os.path.join(glob.escape(root), "message", "message_[0-9]*.db")))
+                decrypted.extend(account_scope.numbered_shards(root, "message"))
         except (OSError, ValueError):
             checks.append(Check("database", "fail", "Cannot verify authorized local mirror",
                                 "Check WECHAT_ACCOUNT, directory ownership and references/windows.md"))

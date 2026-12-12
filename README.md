@@ -20,7 +20,7 @@ The skill ID is `wechat-data-export`. The MCP server still uses `wechat`. Existi
 - Parses music, video links, Channels/live streams, mini programs, files, quotes, and unknown share cards while preserving titles, descriptions, sources, and URLs.
 - Shows shared names and places, call status, voice and video durations, sticker descriptions, and immediate entries in merged chats when available.
 - Exports a contact and date range without an artificial message-count cap.
-- Transcribes locally downloaded SILK voice messages with Whisper.
+- Transcribes downloaded SILK and OPUS_RAW voice messages across the selected account’s media databases. OPUS_RAW requires FFmpeg.
 - Diagnoses the installation without exposing raw keys.
 
 ```text
@@ -41,6 +41,8 @@ bash setup.sh
 ```
 
 Setup creates an isolated `.venv`, installs SQLCipher and Python dependencies, links the checkout at `$HOME/.agents/skills/wechat-data-export`, and registers the `wechat` stdio MCP server with Codex. Missing keys and local caches are migrated from the legacy `$HOME/.codex/skills/wechat-decrypt` copy without overwriting current files. If the user-skill path points to another checkout, inspect it first and then run `bash setup.sh --upgrade`; the previous path is retained as a timestamped backup.
+
+On macOS, `doctor.py` checks each numbered message and media database in the selected account. If a check fails, the report lists the affected filenames.
 
 Core setup stays lightweight. Install the optional local voice stack only when needed with `bash setup.sh --with-voice`; this installs sizeable ML libraries but not the approximately 3 GB model.
 
@@ -106,7 +108,8 @@ Attachment export preserves relative source directories under `docs/`, `videos/`
 and `images/`, so same-named files survive. Windows attachments are read from the
 original account directory. Add `--with-media` to the chat exporter for a per-message
 image manifest and local image links. TXT shows relative paths; `.md` and `.html`
-outputs embed supported local images. Missing or encrypted originals retain an
+outputs embed supported local images. With FFmpeg installed, compatible static
+WXGF files appear as PNG previews. Missing or encrypted originals retain an
 explicit status. See the [media-manifest guide](docs/media-manifest-proposal.md).
 
 ```bash
@@ -149,7 +152,7 @@ Thank you to our [code contributors](https://github.com/freanocank/wechat-data-e
 - [@Allen-CDA](https://github.com/Allen-CDA) diagnosed a key extraction issue in WeChat 4.1.12.55 for Windows and suggested improvements to process detection and handling multiple SHA-512 entry points ([Issue #1](https://github.com/freanocank/wechat-data-export/issues/1)).
 - [@Lee-Juntong](https://github.com/Lee-Juntong) preserved complete message text and improved query validation, streaming reads, and chat list pagination ([PR #7](https://github.com/freanocank/wechat-data-export/pull/7), [PR #8](https://github.com/freanocank/wechat-data-export/pull/8), [PR #12](https://github.com/freanocank/wechat-data-export/pull/12), [PR #14](https://github.com/freanocank/wechat-data-export/pull/14)). They also added Windows support for relocated data directories, attachment lookup, SQLCipher page authentication, and committed WAL snapshots ([PR #9](https://github.com/freanocank/wechat-data-export/pull/9), [PR #10](https://github.com/freanocank/wechat-data-export/pull/10), [PR #11](https://github.com/freanocank/wechat-data-export/pull/11), [PR #13](https://github.com/freanocank/wechat-data-export/pull/13)).
 - [@ShiTan-677](https://github.com/ShiTan-677) fixed sender identification across database shards, ambiguous contact matches, and overwrites when exporting attachments with the same name ([PR #3](https://github.com/freanocank/wechat-data-export/pull/3), [PR #4](https://github.com/freanocank/wechat-data-export/pull/4), [PR #5](https://github.com/freanocank/wechat-data-export/pull/5)). They also proposed per-message media manifests and image links in exported chats ([Issue #6](https://github.com/freanocank/wechat-data-export/issues/6)).
-- [@zeweihan](https://github.com/zeweihan) contributed MCP tools for reading images, transcribing voice messages, and reading received files, along with media format support and tests in [PR #21](https://github.com/freanocank/wechat-data-export/pull/21). We adapted selected changes to the project’s existing account and permission checks.
+- [@zeweihan](https://github.com/zeweihan) contributed MCP tools for images, voice transcription and received files in [PR #21](https://github.com/freanocank/wechat-data-export/pull/21). The integration also includes OPUS_RAW support, static WXGF previews, checks for individual database shards and tests.
 
 ## License
 

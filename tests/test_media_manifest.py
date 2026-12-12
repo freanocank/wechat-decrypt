@@ -123,6 +123,56 @@ def test_missing_and_encrypted_assets_are_explicit(indexed, content, expected, r
     assert not list(indexed.output.glob('chat.assets-*/**/*'))
 
 
+def test_indexed_wxgf_exports_png_without_changing_the_source(indexed, monkeypatch):
+    import wxgf
+    from types import SimpleNamespace
+
+    frame = b''.join(b'\x00\x00\x00\x01' + bytes([kind << 1, 1]) for kind in (32, 33, 34, 19))
+    payload = b'wxgf' + bytes(10) + frame
+    row, source = indexed.add(content=payload)
+
+    def convert(args, **kwargs):
+        assert Path(args[args.index('-i') + 1]).read_bytes() == frame
+        assert kwargs['timeout'] > 0
+        Path(args[-1]).write_bytes(PNG)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(wxgf.shutil, 'which', lambda name: 'ffmpeg')
+    monkeypatch.setattr(wxgf.subprocess, 'run', convert)
+    entry = indexed.export([row])['entries'][0]
+    assert entry['status'] == 'resolved'
+    target = indexed.output / entry['files'][0]['path']
+    assert target.suffix == '.png' and target.read_bytes() == PNG
+    assert source.read_bytes() == payload
+    if os.name != 'nt':
+        assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize('reason', ['wxgf_decoder_unavailable', 'wxgf_decode_failed',
+                                    'resource_changed', 'image_too_large'])
+def test_wxgf_manifest_does_not_publish_partial_previews(indexed, monkeypatch, reason):
+    import wxgf
+    row, source = indexed.add(content=b'wxgf synthetic')
+
+    def decode(data):
+        if reason == 'image_too_large':
+            pytest.fail('Oversized input must be rejected before decoding')
+        if reason == 'resource_changed':
+            source.write_bytes(data + b'changed')
+            return PNG
+        if reason == 'wxgf_decode_failed':
+            raise ValueError('synthetic private decoder output')
+        raise ValueError(reason)
+
+    if reason == 'image_too_large':
+        monkeypatch.setattr(wxgf, 'MAX_INPUT_BYTES', 8)
+    monkeypatch.setattr(wxgf, 'decode', decode)
+    entry = indexed.export([row])['entries'][0]
+    assert entry['status'] == 'not_found' and entry['reason'] == reason
+    assert not entry['files']
+    assert not [f for f in indexed.output.glob('chat.assets-*/**/*') if f.is_file()]
+
+
 def test_duplicate_resource_mapping_does_not_choose_first(indexed):
     row, _ = indexed.add()
     indexed.add(identifier='b'*32)

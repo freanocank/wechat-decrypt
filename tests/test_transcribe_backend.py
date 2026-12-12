@@ -85,3 +85,13 @@ def test_transcription_progress_omits_private_content(monkeypatch, capsys):
     progress = capsys.readouterr().err
     assert "synthetic-private" not in progress
     assert "ValueError" in progress
+
+
+def test_transcription_can_keep_host_logs_silent(monkeypatch, capsys):
+    import transcribe_db
+    monkeypatch.setattr(transcribe_db, "_fetch_blobs", lambda ids: {"1002": b"voice"})
+    monkeypatch.setattr(transcribe_db.voice_decode, "decode_voice_blob", lambda blob, wav: None)
+    monkeypatch.setattr(transcribe_db, "_transcribe_wav", lambda wav, **kw: "私有转写")
+    result = transcribe_db.transcribe_server_ids(["1002"], use_cache=False, progress=False)
+    assert result == {"1002": "私有转写"}
+    assert capsys.readouterr() == ("", "")

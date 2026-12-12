@@ -252,7 +252,8 @@ def _message_image(index, row, links, account, remaining):
     month = time.strftime('%Y-%m', time.localtime(key[1]))
     folder = account / 'cache' / month / 'Message' / links[0]['dir1_name'] / 'ImageTemp'
     prefix = f'{int(row["local_id"])}_{key[1]}_'
-    for suffix, source in (('hd_temp', 'image_cache_hd'), ('mid_temp_convert', 'image_cache_mid')):
+    for suffix, source in (('hd_temp', 'image_cache_hd'), ('mid_temp_convert', 'image_cache_mid'),
+                           ('mid_temp', 'image_cache_mid')):
         try:
             image, reason = _read_image(folder / (prefix + suffix), account, remaining)
         except PermissionError:

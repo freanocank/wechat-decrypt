@@ -1,6 +1,8 @@
 import os
 import sys
 
+from conftest import own_test_files
+
 
 def test_csv_field_size_limit_falls_back(monkeypatch):
     import db
@@ -94,6 +96,21 @@ def test_find_data_dir_missing_raises(monkeypatch, tmp_path):
         db.find_data_dir()
 
 
+def test_numbered_message_shards_match_diagnostics(win_backend):
+    from pathlib import Path
+    import shutil
+    import db
+
+    folder = Path(db.find_data_dir()) / "message"
+    for suffix in ("10", "2", "3_backup", "resource", "old"):
+        target = folder / f"message_{suffix}.db"
+        shutil.copyfile(folder / "message_0.db", target)
+        own_test_files(target)
+    assert [Path(p).name for p in db.get_message_dbs()] == [
+        "message_0.db", "message_2.db", "message_10.db"
+    ]
+
+
 def test_encrypted_data_discovery_validates_nonzero_message_shard(monkeypatch, tmp_path):
     import config
     import crypto
@@ -104,6 +121,7 @@ def test_encrypted_data_discovery_validates_nonzero_message_shard(monkeypatch, t
     message_dir.mkdir(parents=True)
     shard = message_dir / "message_4.db"
     shard.write_bytes(b"encrypted")
+    own_test_files(shard)
     monkeypatch.setattr(config, "DB_BACKEND", "sqlcipher", raising=False)
     monkeypatch.setattr(
         config,

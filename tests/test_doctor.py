@@ -3,6 +3,9 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+from conftest import own_test_files
+
 
 DOCTOR_PATH = Path(__file__).parents[1] / "scripts" / "common" / "doctor.py"
 SPEC = importlib.util.spec_from_file_location("wechat_doctor", DOCTOR_PATH)
@@ -61,6 +64,7 @@ def test_mac_key_database_check_accepts_one_readable_database(monkeypatch, tmp_p
     message_dir = data_dir / "message"
     message_dir.mkdir(parents=True)
     (message_dir / "message_3.db").write_bytes(b"database")
+    own_test_files(message_dir / "message_3.db")
     monkeypatch.setattr(
         doctor.subprocess,
         "run",
@@ -70,6 +74,68 @@ def test_mac_key_database_check_accepts_one_readable_database(monkeypatch, tmp_p
     check = doctor._mac_key_database_check(str(tmp_path), [str(data_dir)])
 
     assert check.status == "ok"
+    assert "1/1 message and 0/0 media" in check.detail
+
+
+def test_mac_key_database_check_reports_every_unreadable_shard(monkeypatch, tmp_path):
+    data_dir = tmp_path / "account" / "db_storage"
+    message_dir = data_dir / "message"
+    message_dir.mkdir(parents=True)
+    for name in ("message_0.db", "message_1.db", "media_0.db"):
+        (message_dir / name).write_bytes(b"database")
+    own_test_files(*message_dir.iterdir())
+
+    def run(*args, **kwargs):
+        return SimpleNamespace(returncode=1 if args[0][-1].endswith("message_1.db") else 0)
+
+    monkeypatch.setattr(doctor.subprocess, "run", run)
+    check = doctor._mac_key_database_check(str(tmp_path), [str(data_dir)])
+    assert check.status == "fail"
+    assert "1/2 message and 1/1 media" in check.detail
+    assert "message_1.db" in check.detail
+    assert "message_0.db" not in check.detail
+
+
+def test_mac_shard_check_counts_timeouts_and_multi_digit_shards(monkeypatch, tmp_path):
+    storage = tmp_path / "account" / "db_storage"
+    folder = storage / "message"
+    folder.mkdir(parents=True)
+    for name in ("message_12.db", "media_2.db", "media_10.db", "media_old.db",
+                 "message_2_backup.db", "message_3.db-wal", "message_resource.db"):
+        (folder / name).touch()
+    own_test_files(*folder.iterdir())
+    seen = []
+
+    def run(cmd, **kwargs):
+        seen.append(Path(cmd[-1]).name)
+        assert kwargs["stdout"] == kwargs["stderr"] == doctor.subprocess.DEVNULL
+        if seen[-1] == "media_2.db":
+            raise doctor.subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(doctor.subprocess, "run", run)
+    check = doctor._mac_key_database_check(str(tmp_path), [str(storage)])
+    assert seen == ["message_12.db", "media_2.db", "media_10.db"]
+    assert check.status == "fail"
+    assert "1/1 message and 1/2 media" in check.detail
+    assert "media_2.db" in check.detail and str(tmp_path) not in check.detail
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Symlinks can require elevated privileges")
+@pytest.mark.parametrize("redirect", ["account", "db_storage", "message", "media_1.db"])
+def test_mac_shard_check_rejects_redirects_before_probing(monkeypatch, tmp_path, redirect):
+    storage = tmp_path / "account" / "db_storage"
+    folder = storage / "message"
+    folder.mkdir(parents=True)
+    (folder / "message_0.db").touch()
+    (folder / "media_1.db").touch()
+    path = next(p for p in (storage.parent, storage, folder, folder / "media_1.db") if p.name == redirect)
+    other = tmp_path / "other"
+    path.rename(other)
+    path.symlink_to(other)
+    monkeypatch.setattr(doctor.subprocess, "run", lambda *a, **kw: pytest.fail("redirected probe"))
+    check = doctor._mac_key_database_check(str(tmp_path), [str(storage)])
+    assert check.status == "fail" and str(other) not in check.detail
 
 
 def test_mac_key_database_check_fails_without_message_database(tmp_path):

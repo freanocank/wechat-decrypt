@@ -20,7 +20,7 @@
 - 解析音乐、视频链接、视频号/直播、小程序、文件、引用及未知分享卡片，保留标题、描述、来源和 URL。
 - 名片显示昵称，位置显示地名和地址，通话显示状态。语音、视频和表情有对应信息时显示时长或说明。合并转发可展开首层文字、图片、语音、视频、链接、位置和文件。
 - 按联系人和日期范围完整导出，不设人为条数上限。
-- 用 Whisper 转写已经下载到本地的 SILK 语音。
+- 用 Whisper 转写所选账号各个媒体分库中已下载的 SILK 和 OPUS_RAW 语音。处理 OPUS_RAW 需要 FFmpeg。
 - 自检安装状态，但不暴露 raw key。
 
 ```text
@@ -41,6 +41,8 @@ bash setup.sh
 ```
 
 安装脚本会创建隔离的 `.venv`、安装 SQLCipher 与 Python 依赖、把当前仓库链接到 `$HOME/.agents/skills/wechat-data-export`，并向 Codex 注册 `wechat` stdio MCP。旧 `$HOME/.codex/skills/wechat-decrypt` 中缺失的密钥和本地缓存会被迁移，但绝不覆盖当前文件。如果用户 Skill 已指向其他仓库，先检查旧目录，再执行 `bash setup.sh --upgrade`；旧路径会保留为带时间戳的备份。
+
+macOS 上的 `doctor.py` 会逐一检查所选账号的消息和媒体分库，并列出无法读取的文件名。
 
 普通安装保持轻量。仅在需要本地语音转写时执行 `bash setup.sh --with-voice`；它会安装较大的 ML 运行库，但不会下载约 3 GB 的模型。
 
@@ -101,7 +103,7 @@ Windows 用户若移动过数据目录，可把 `WECHAT_DATA_ROOT` 设为 `xwech
 
 附件导出会在 `docs/`、`videos/` 和 `images/` 中保留相对目录，避免同名文件覆盖。
 Windows 附件从原始账号目录读取。聊天导出加 `--with-media` 可生成逐消息图片清单和本地链接：
-TXT 显示相对路径，`.md` 和 `.html` 可预览支持的本地图片；缺失或仍加密的图片明确标注状态。
+TXT 显示相对路径，`.md` 和 `.html` 可预览支持的本地图片。安装 FFmpeg 后还可以将兼容的静态 WXGF 图片导出为 PNG 预览。缺失或仍加密的图片会标注状态。
 详见 [媒体清单指南](docs/media-manifest-proposal.md)。
 
 ```bash
@@ -146,7 +148,7 @@ bash -n setup.sh scripts/macos/extract_key.sh
 - [@Allen-CDA](https://github.com/Allen-CDA) 定位了 Windows 微信 4.1.12.55 的密钥提取问题，并就多个 SHA-512 入口的处理和进程识别提出改进建议（[Issue #1](https://github.com/freanocank/wechat-data-export/issues/1)）。
 - [@Lee-Juntong](https://github.com/Lee-Juntong) 修复了消息正文被截断的问题，改进了查询参数校验、流式读取和会话列表分页（[PR #7](https://github.com/freanocank/wechat-data-export/pull/7)、[PR #8](https://github.com/freanocank/wechat-data-export/pull/8)、[PR #12](https://github.com/freanocank/wechat-data-export/pull/12)、[PR #14](https://github.com/freanocank/wechat-data-export/pull/14)），还改进了 Windows 端的自定义数据目录和附件定位，增加了 SQLCipher 逐页认证及已提交 WAL 快照支持（[PR #9](https://github.com/freanocank/wechat-data-export/pull/9)、[PR #10](https://github.com/freanocank/wechat-data-export/pull/10)、[PR #11](https://github.com/freanocank/wechat-data-export/pull/11)、[PR #13](https://github.com/freanocank/wechat-data-export/pull/13)）。
 - [@ShiTan-677](https://github.com/ShiTan-677) 修正了不同数据库分片中的发送者识别，增加了联系人唯一匹配检查，并防止同名附件在导出时相互覆盖（[PR #3](https://github.com/freanocank/wechat-data-export/pull/3)、[PR #4](https://github.com/freanocank/wechat-data-export/pull/4)、[PR #5](https://github.com/freanocank/wechat-data-export/pull/5)），并提出按消息记录本地媒体清单、在导出的聊天记录中关联图片的方案（[Issue #6](https://github.com/freanocank/wechat-data-export/issues/6)）。
-- [@zeweihan](https://github.com/zeweihan) 在 [PR #21](https://github.com/freanocank/wechat-data-export/pull/21) 中贡献了 MCP 图片读取、语音转写、接收文件读取工具，以及媒体格式兼容代码和测试。我们采纳了其中部分改动，并适配了项目现有的账号与权限检查。
+- [@zeweihan](https://github.com/zeweihan) 在 [PR #21](https://github.com/freanocank/wechat-data-export/pull/21) 中贡献了 MCP 图片读取、语音转写和接收文件读取工具。合入的功能还包括 OPUS_RAW 语音支持、静态 WXGF 图片预览、逐个分库自检和相关测试。
 
 ## License
 

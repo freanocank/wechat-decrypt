@@ -50,7 +50,9 @@ their assets separate, so a new date window does not inherit older images. TXT s
 paths, Markdown and HTML preview supported plaintext images. Format is inferred
 from `.md`/`.html` or selected with `--format txt|markdown|html`. Keep the three
 outputs together when moving them. The manifest explicitly distinguishes resolved,
-missing and encrypted/unsupported images. Encrypted originals are not decoded.
+missing and encrypted/unsupported images. With local FFmpeg and HEVC support,
+`--with-media` converts compatible static WXGF attachments to PNG previews.
+The source file stays unchanged. Encrypted originals remain marked as unsupported.
 The initial adapter covers images; video/file/voice messages keep their existing
 export behavior. See [the format and supported index profile](../docs/media-manifest-proposal.md).
 
@@ -129,7 +131,7 @@ Check both `voice-backend` and `voice-model` in `doctor.py --json` before any ex
 - User approves: rerun with `--transcribe`; the first run downloads the platform model.
 - User declines: use `--no-transcribe`.
 
-macOS uses `mlx-whisper`; Windows uses `faster-whisper` CPU int8. Both read SILK v3 and OPUS_RAW blobs from `VoiceInfo.voice_data`, decode locally, and align transcripts through `svr_id == server_id`.
+macOS uses `mlx-whisper`; Windows uses `faster-whisper` CPU int8. Both read `VoiceInfo.voice_data` across the selected account’s numbered media databases. SILK v3 uses `pilk`. The length-framed OPUS_RAW profile uses FFmpeg through a local Ogg Opus stream. Transcripts match messages by `svr_id == server_id`. Conflicting audio for one ID stops transcription to avoid assigning the wrong text.
 
 To transcribe independently or reuse a prior map:
 

@@ -200,8 +200,25 @@ def _copy_image(link, account, destination):
         return None, reason
     try:
         with source.open('rb') as handle:
+            before = os.fstat(handle.fileno())
             header = handle.read(12)
+            handle.seek(0)
             suffix = _image_suffix(header)
+            preview = None
+            if header.startswith(b'wxgf'):
+                import wxgf
+                if before.st_size > wxgf.MAX_INPUT_BYTES:
+                    return None, 'image_too_large'
+                data = handle.read(before.st_size + 1)
+                if len(data) != before.st_size:
+                    return None, 'resource_changed'
+                try:
+                    preview = wxgf.decode(data)
+                except ValueError as exc:
+                    if str(exc) == 'wxgf_decoder_unavailable':
+                        return None, 'wxgf_decoder_unavailable'
+                    return None, 'wxgf_decode_failed'
+                suffix = '.png'
             if not suffix:
                 return None, 'encrypted_unsupported' if source.suffix.lower() == '.dat' else 'unsupported_image_format'
             target = destination / (source.name if source.suffix.lower() == suffix else source.name + suffix)
@@ -211,12 +228,13 @@ def _copy_image(link, account, destination):
             os.chmod(destination.parent, 0o700)
             destination.mkdir(exist_ok=True, mode=0o700)
             os.chmod(destination, 0o700)
-            before = os.fstat(handle.fileno())
-            handle.seek(0)
             fd, temporary = tempfile.mkstemp(prefix='.image-', dir=destination)
             try:
                 with os.fdopen(fd, 'wb') as output:
-                    shutil.copyfileobj(handle, output)
+                    if preview is None:
+                        shutil.copyfileobj(handle, output)
+                    else:
+                        output.write(preview)
                 after = os.fstat(handle.fileno())
                 if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
                     return None, 'resource_changed'
