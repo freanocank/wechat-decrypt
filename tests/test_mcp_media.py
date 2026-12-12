@@ -3,6 +3,8 @@ import os
 from pathlib import Path
 import sqlite3
 import stat
+import subprocess
+import sys
 import time
 
 import pytest
@@ -372,3 +374,16 @@ def test_rpc_voice_cache_and_one_document(tmp_path, win_backend, monkeypatch):
             assert result['content'] == 'hello document'
             assert 'export_path' not in result
     asyncio.run(verify())
+
+
+def test_embedded_server_imports_without_working_directory(tmp_path):
+    path = Path(__file__).resolve().parents[1] / 'server.py'
+    code = (
+        "import asyncio,runpy,sys; "
+        "server = runpy.run_path(sys.argv[1]); "
+        "print(len(asyncio.run(server['mcp'].list_tools())))"
+    )
+    output = subprocess.check_output([sys.executable, '-I', '-c', code, str(path)],
+                                     cwd=tmp_path, env={**os.environ, 'WECHAT_MCP_MODE': 'full'},
+                                     timeout=45)
+    assert output.strip() == b'9'

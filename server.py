@@ -1,14 +1,16 @@
 """Optional read-only MCP tools for authorized local chats, media and attachments."""
 import base64
 import json
-import sqlite3
 import os
+import sqlite3
 import sys
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ImageContent, TextContent
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts", "common"))
+# Embedded Python and -I omit the script directory from the module search path.
+_ROOT = os.path.dirname(os.path.realpath(__file__))
+sys.path[:0] = [_ROOT, os.path.join(_ROOT, "scripts", "common")]
 import mcp_media  # noqa: E402
 import query  # noqa: E402
 import received_files  # noqa: E402
