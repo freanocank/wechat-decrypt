@@ -74,7 +74,7 @@ Agent 调用建议使用 `--json`；人工调试可省略。
 
 搜索会分批解码全部压缩正文及类型 49 候选，不再受“最近若干条卡片”的固定窗口限制，也不会建立持久化明文搜索索引。
 
-MCP 暴露相同核心能力：
+可选的 MCP 服务提供 9 个工具。
 
 | 工具 | 用途 |
 |---|---|
@@ -84,6 +84,11 @@ MCP 暴露相同核心能力：
 | `wechat_recent_messages` | 查看最近动态 |
 | `wechat_chat_summary` | 提供结构化近期聊天上下文 |
 | `wechat_system_events` | 拍一拍、撤回、群/好友变更、红包、转账、通话、置顶及未知事件 |
+| `wechat_read_images` | 查看指定会话最近的图片，默认 7 天内 3 条，最多 10 条。支持视觉的客户端可直接分析图片 |
+| `wechat_transcribe_voice` | 读取指定会话的本地语音转写，默认 7 天内 10 条，最多 20 条。不自动下载模型 |
+| `wechat_read_received_file` | 按文件名在当前账号的接收目录中提取正文。重名时用 `file_id` 选择，按需用 `export=true` 另存副本 |
+
+例如，问“项目群最近三张截图里有什么报错？”时，工具将图片和消息时间发给客户端，不生成聊天归档。要长期保存文字、图片和视频，可用下面的单文件 HTML 导出。缺失、仍加密或不支持的图片会返回状态。接收文件按账号查找，不能仅凭文件名判断发件人。图片、文字和转写可能进入客户端日志或云端模型。详见[媒体工具与依赖](references/export-transcription.md#mcp-media-tools)。
 
 ## 导出与语音
 
@@ -129,7 +134,7 @@ TXT 显示相对路径，`.md` 和 `.html` 可预览支持的本地图片；缺�
 python3 -m pytest -q
 python3 -m compileall -q appmsg.py config.py contacts.py crypto.py db.py message.py server.py scripts/common scripts/windows
 bash -n setup.sh scripts/macos/extract_key.sh
-.venv/bin/python -c "import asyncio, server; assert len(asyncio.run(server.mcp.list_tools())) == 6"
+.venv/bin/python -c "import asyncio, server; assert len(asyncio.run(server.mcp.list_tools())) == 9"
 ```
 
 真实数据检查见 [e2e/README.md](e2e/README.md)。Skill 入口是 [SKILL.md](SKILL.md)；平台和导出细节放在 `references/`，减少 Agent 默认上下文。
@@ -140,6 +145,7 @@ bash -n setup.sh scripts/macos/extract_key.sh
 
 - [@Allen-CDA](https://github.com/Allen-CDA)：诊断 Windows 微信 4.1.12.55 密钥提取失败问题，并提供多 SHA-512 入口挂钩与进程检测优化建议（[#1](https://github.com/freanocank/wechat-data-export/issues/1)）。
 - [@Lee-Juntong](https://github.com/Lee-Juntong)：贡献完整文本保留、查询参数校验与流式读取、会话列表分页、Windows 自定义数据目录与附件定位、SQLCipher 逐页认证及已提交 WAL 快照支持（[#7](https://github.com/freanocank/wechat-data-export/pull/7)、[#8](https://github.com/freanocank/wechat-data-export/pull/8)、[#9](https://github.com/freanocank/wechat-data-export/pull/9)、[#10](https://github.com/freanocank/wechat-data-export/pull/10)、[#11](https://github.com/freanocank/wechat-data-export/pull/11)、[#12](https://github.com/freanocank/wechat-data-export/pull/12)、[#13](https://github.com/freanocank/wechat-data-export/pull/13)、[#14](https://github.com/freanocank/wechat-data-export/pull/14)）。
+- [@zeweihan](https://github.com/zeweihan) 在 [#21](https://github.com/freanocank/wechat-data-export/pull/21) 贡献了 MCP 图片、语音、接收文件工具及媒体格式兼容代码和测试，本项目选择性整合并适配了现有账号和权限检查。
 - [@ShiTan-677](https://github.com/ShiTan-677)：贡献按数据库分片解析发送者、联系人唯一匹配与附件导出防覆盖修复（[#3](https://github.com/freanocank/wechat-data-export/pull/3)、[#4](https://github.com/freanocank/wechat-data-export/pull/4)、[#5](https://github.com/freanocank/wechat-data-export/pull/5)），并提出逐消息本地媒体清单与聊天导出图片关联方案（[#6](https://github.com/freanocank/wechat-data-export/issues/6)）。
 
 ## License

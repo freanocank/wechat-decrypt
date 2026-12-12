@@ -6,6 +6,22 @@ Read this file for chat exports, local workflow handoffs, or voice transcription
 
 Export only the requested contact and date range. If matching returns multiple plausible contacts, stop and ask the user to select one. Output files and voice caches contain private conversation data; keep them local and do not attach or upload them unless the user explicitly requests that destination.
 
+## MCP media tools
+
+Use these tools for a small, authorized request. All three follow `WECHAT_MCP_MODE` and the selected account. Results may enter client logs or remote models. A client with vision support can inspect the actual returned images. Ask for the intended conversation or file if a search returns candidates.
+
+| Call | Returned content |
+|---|---|
+| `wechat_read_images(contact, days=7, limit=3)` | A JSON summary followed by at most one local image per message. The zero-based `images[].index` identifies the corresponding image block after the summary. Up to 10 messages, 10 MiB per image, 25 MiB total. |
+| `wechat_transcribe_voice(contact, days=7, limit=10)` | The newest matching voice messages, oldest first, up to 20. Returns the time, direction, transcription or availability status. Uses the existing account cache. |
+| `wechat_read_received_file(name, limit=8000, file_id="", export=false)` | Text from one file in the account’s `msg/file` tree, up to 20,000 characters and 100 MiB input. Prefer a complete filename. Resolve duplicates with the returned folder, size and `file_id`. |
+
+The image tool reads indexed JPEG, PNG, GIF and WebP. A local FFmpeg with HEVC support can preview compatible static WXGF images. Only use `include_index_only=true` when explicitly asked to include index records missing from message history. These carry `message_row_missing` and an unknown direction. Missing or encrypted files provide a status. Use the archive workflow for manual file mapping and videos.
+
+For new transcripts, install the platform voice dependencies described below. MCP uses a locally cached large-v3 model or a cached MLX large-v3-turbo on macOS. A partial cache or missing backend leaves uncached messages unavailable. OPUS_RAW requires FFmpeg on PATH. SILK needs `pilk`.
+
+Plain text and CSV work without document packages. To enable Excel, Word and text PDFs, run `"$PYTHON" -m pip install openpyxl xlrd python-docx pypdf defusedxml` in the service environment. Scanned pages and images may need visual review. Parsing uses a temporary copy. To retain a private copy, set `export=true` and use the returned `export_path`. The server chooses a fresh directory under `wechat_media/mcp/` or `WECHAT_MCP_EXPORT_DIR`. Remove retained copies when finished. A filename match alone does not identify a conversation or sender.
+
 ## Export
 
 ```bash
@@ -109,7 +125,7 @@ Check both `voice-backend` and `voice-model` in `doctor.py --json` before any ex
 - User approves: rerun with `--transcribe`; the first run downloads the platform model.
 - User declines: use `--no-transcribe`.
 
-macOS uses `mlx-whisper`; Windows uses `faster-whisper` CPU int8. Both read SILK v3 blobs from `VoiceInfo.voice_data`, decode locally, and align transcripts through `svr_id == server_id`.
+macOS uses `mlx-whisper`; Windows uses `faster-whisper` CPU int8. Both read SILK v3 and OPUS_RAW blobs from `VoiceInfo.voice_data`, decode locally, and align transcripts through `svr_id == server_id`.
 
 To transcribe independently or reuse a prior map:
 

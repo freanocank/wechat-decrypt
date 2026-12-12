@@ -1,7 +1,4 @@
-"""SILK v3 voice decode.
-
-WeChat VoiceInfo.voice_data is standard #!SILK_V3 prefixed with one 0x02 byte.
-"""
+"""Decode SILK v3 and OPUS_RAW voice records to mono WAV."""
 import os
 import tempfile
 
@@ -10,13 +7,15 @@ _MAGIC = b"#!SILK_V3"
 
 def decode_voice_blob(blob: bytes, out_wav: str) -> None:
     """Decode a WeChat voice BLOB to 24kHz mono WAV."""
-    import pilk
-
     if not blob:
         raise ValueError("empty voice blob")
     data = blob[1:] if blob[:1] == b"\x02" else blob
+    if data.startswith(b"#!OPUS_RAW"):
+        import opus_raw
+        return opus_raw.write_wav(data, out_wav)
     if not data.startswith(_MAGIC):
-        raise ValueError(f"not SILK v3: {data[:10]!r}")
+        raise ValueError("unsupported voice format")
+    import pilk
     with tempfile.NamedTemporaryFile(suffix=".silk", delete=False) as tf:
         tf.write(data)
         silk = tf.name

@@ -1,12 +1,13 @@
 """WeChat voice transcription.
 
-VoiceInfo SILK BLOB -> wav (pilk) -> mlx-whisper -> {server_id: text}.
+VoiceInfo SILK / OPUS_RAW -> WAV -> local Whisper -> {server_id: text}.
 Aligned to messages by server_id == VoiceInfo.svr_id (exact, no playback ordering).
 """
 import argparse
 import json
 import os
 import platform
+import re
 import sys
 import tempfile
 
@@ -24,6 +25,7 @@ import db
 IS_MACOS = platform.system() == "Darwin"
 DEFAULT_MODEL = "mlx-community/whisper-large-v3-mlx" if IS_MACOS else "large-v3"
 _fw_model = None
+_fw_model_path = None
 
 VOICE_CACHE = os.path.join(SKILL_DIR, "voice_cache.json")
 
@@ -61,46 +63,62 @@ def _transcribe_wav(wav: str, lang: str = "zh", model: str = DEFAULT_MODEL) -> s
         r = mlx_whisper.transcribe(wav, path_or_hf_repo=model, language=lang)
         return (r.get("text") or "").strip()
     from faster_whisper import WhisperModel
-    global _fw_model
-    if _fw_model is None:
-        _fw_model = WhisperModel(model, device="cpu", compute_type="int8")
+    global _fw_model, _fw_model_path
+    if _fw_model is None or _fw_model_path != model:
+        _fw_model = WhisperModel(model, device="cpu", compute_type="int8",
+                                 local_files_only=os.path.isabs(model))
+        _fw_model_path = model
     segments, _ = _fw_model.transcribe(wav, language=lang)
     return "".join(s.text.strip() for s in segments)
 
 
-def _fetch_blobs(server_ids: list[str]) -> dict[str, bytes]:
-    sids = [str(s) for s in server_ids if s and str(s) != "0"]
-    if not sids:
-        return {}
-    media = db.get_media_db()
+def _voice_ids(server_ids):
+    return list(dict.fromkeys(str(s) for s in server_ids if re.fullmatch(r"-?[1-9][0-9]{0,18}", str(s))
+                              and -(2**63) <= int(s) < 2**63))
+
+
+def _fetch_blobs(server_ids: list[str], *, bounded: bool = False) -> dict[str, bytes]:
+    sids = _voice_ids(server_ids)
     out: dict[str, bytes] = {}
-    for i in range(0, len(sids), 400):
-        inlist = ",".join(sids[i:i + 400])
-        rows = db.query(media, f"SELECT svr_id, hex(voice_data) h FROM VoiceInfo WHERE svr_id IN ({inlist});")
-        for r in rows:
-            if r.get("h"):
-                out[str(r.get("svr_id", ""))] = bytes.fromhex(r["h"])
+    if not sids:
+        return out
+    size_filter = " AND length(voice_data) <= 4194304" if bounded else ""
+    for media in db.get_media_dbs():
+        if not db.query(media, "SELECT name FROM sqlite_master WHERE type='table' AND name='VoiceInfo';"):
+            continue
+        for i in range(0, len(sids), 400):
+            inlist = ",".join(sids[i:i + 400])
+            rows = db.query(media, "SELECT svr_id, hex(voice_data) h FROM VoiceInfo "
+                            f"WHERE svr_id IN ({inlist}) AND length(voice_data) > 0{size_filter};")
+            for row in rows:
+                sid = str(row["svr_id"])
+                blob = bytes.fromhex(row["h"])
+                if sid in out and out[sid] != blob:
+                    raise ValueError("Conflicting voice data for the same message")
+                out[sid] = blob
     return out
 
 
 def transcribe_server_ids(server_ids: list[str], model: str = DEFAULT_MODEL,
-                          use_cache: bool = True) -> dict[str, str]:
-    sids = [str(s) for s in server_ids if s and str(s) != "0"]
+                          use_cache: bool = True, *, progress: bool = True,
+                          bounded: bool = False) -> dict[str, str]:
+    sids = _voice_ids(server_ids)
     if not sids:
         return {}
     cache = _load_voice_cache() if use_cache else {}
     result = {s: cache[s] for s in sids if s in cache}
     missing = [s for s in sids if s not in result]
-    if result:
+    if result and progress:
         print(f"转写缓存命中 {len(result)} 条", file=sys.stderr)
     if not missing:
         return result
-    blobs = _fetch_blobs(missing)
+    blobs = _fetch_blobs(missing, bounded=True) if bounded else _fetch_blobs(missing)
     if not blobs:
         return result
     new: dict[str, str] = {}
     total = len(blobs)
-    print(f"转写 {total} 条语音（模型 {model}）...", file=sys.stderr)
+    if progress:
+        print(f"转写 {total} 条语音...", file=sys.stderr)
     with tempfile.TemporaryDirectory() as td:
         for i, (sid, blob) in enumerate(blobs.items(), 1):
             wav = os.path.join(td, f"{sid}.wav")
@@ -109,9 +127,11 @@ def transcribe_server_ids(server_ids: list[str], model: str = DEFAULT_MODEL,
                 text = _transcribe_wav(wav, lang="zh", model=model)
                 if text:
                     new[sid] = text
-                print(f"  [{i}/{total}] 完成", file=sys.stderr)
+                if progress:
+                    print(f"  [{i}/{total}] 完成", file=sys.stderr)
             except Exception as e:
-                print(f"  [{i}/{total}] 失败 ({type(e).__name__})", file=sys.stderr)
+                if progress:
+                    print(f"  [{i}/{total}] 失败 ({type(e).__name__})", file=sys.stderr)
     if use_cache and new:
         cache.update(new)
         _save_voice_cache(cache)

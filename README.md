@@ -74,7 +74,7 @@ Type-49 share cards use the same parser in reads, searches, summaries, statistic
 
 Search decodes every compressed-text and type-49 candidate in bounded pages, so results are not limited to a fixed recent-card window. It does not create a persistent plaintext search index.
 
-The MCP server exposes the same core operations:
+The optional MCP server provides nine tools.
 
 | Tool | Purpose |
 |---|---|
@@ -84,6 +84,11 @@ The MCP server exposes the same core operations:
 | `wechat_recent_messages` | Review recent activity |
 | `wechat_chat_summary` | Structured recent-chat context |
 | `wechat_system_events` | Pats, recalls, group/friend changes, payments, calls, pins, and unknown events |
+| `wechat_read_images` | Return images and message metadata for a conversation. Defaults to three messages in seven days, up to ten |
+| `wechat_transcribe_voice` | Return local voice transcripts for a conversation. Defaults to ten messages in seven days, up to twenty. No model downloads |
+| `wechat_read_received_file` | Find a file by name in the selected account, choose among duplicates by `file_id`, and extract text. Set `export=true` to keep a copy |
+
+Ask a vision-capable client to read recent screenshots. The client receives the images and times directly. Use the HTML export below to keep an archive with text, images and videos. Missing, encrypted and unsupported images return status information. A filename search covers the account's received files and cannot establish the sender. Images, text and transcripts may reach client logs or remote models. See [media tools and dependencies](references/export-transcription.md#mcp-media-tools).
 
 ## Export and voice
 
@@ -132,7 +137,7 @@ Unit tests use synthetic databases and require no personal WeChat data. The Wind
 python3 -m pytest -q
 python3 -m compileall -q appmsg.py config.py contacts.py crypto.py db.py message.py server.py scripts/common scripts/windows
 bash -n setup.sh scripts/macos/extract_key.sh
-.venv/bin/python -c "import asyncio, server; assert len(asyncio.run(server.mcp.list_tools())) == 6"
+.venv/bin/python -c "import asyncio, server; assert len(asyncio.run(server.mcp.list_tools())) == 9"
 ```
 
 Real-data checks are documented in [e2e/README.md](e2e/README.md). The Skill entrypoint is [SKILL.md](SKILL.md); platform and export details live under `references/` to keep agent context small.
@@ -143,6 +148,7 @@ Thanks to all [code contributors](https://github.com/freanocank/wechat-data-expo
 
 - [@Allen-CDA](https://github.com/Allen-CDA) diagnosed the Windows WeChat 4.1.12.55 key-extraction failure and provided multi-entry SHA-512 hook and process-detection improvement suggestions ([#1](https://github.com/freanocank/wechat-data-export/issues/1)).
 - [@Lee-Juntong](https://github.com/Lee-Juntong) contributed complete-text preservation, query validation and streaming, chat-list pagination, relocated Windows data and attachment paths, SQLCipher page authentication, and committed-WAL snapshots ([#7](https://github.com/freanocank/wechat-data-export/pull/7), [#8](https://github.com/freanocank/wechat-data-export/pull/8), [#9](https://github.com/freanocank/wechat-data-export/pull/9), [#10](https://github.com/freanocank/wechat-data-export/pull/10), [#11](https://github.com/freanocank/wechat-data-export/pull/11), [#12](https://github.com/freanocank/wechat-data-export/pull/12), [#13](https://github.com/freanocank/wechat-data-export/pull/13), [#14](https://github.com/freanocank/wechat-data-export/pull/14)).
+- [@zeweihan](https://github.com/zeweihan) contributed the MCP media tools, format support and tests in [#21](https://github.com/freanocank/wechat-data-export/pull/21). Selected changes were adapted to this project’s account and permission checks.
 - [@ShiTan-677](https://github.com/ShiTan-677) contributed per-shard sender resolution, unambiguous contact selection, and collision-safe attachment export ([#3](https://github.com/freanocank/wechat-data-export/pull/3), [#4](https://github.com/freanocank/wechat-data-export/pull/4), [#5](https://github.com/freanocank/wechat-data-export/pull/5)), and proposed per-message local media manifests and transcript image links ([#6](https://github.com/freanocank/wechat-data-export/issues/6)).
 
 ## License

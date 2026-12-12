@@ -273,28 +273,35 @@ def get_contact_db_path() -> str:
     raise FileNotFoundError("未找到 contact.db")
 
 
-_media_db_path: str | None = None
-
-
 def reset_caches() -> None:
     """Clear path and database discovery caches."""
-    global _data_dir_cache, _message_dbs_cache, _contact_db_path, _media_db_path
+    global _data_dir_cache, _message_dbs_cache, _contact_db_path
     _data_dir_cache = None
     _message_dbs_cache = None
     _contact_db_path = None
-    _media_db_path = None
+
+
+def get_media_dbs() -> list[str]:
+    """Resolve numbered voice shards afresh for the selected account."""
+    root = Path(find_data_dir()) / "message"
+    if root.is_symlink():
+        raise PermissionError("Redirected media directory")
+    shards = []
+    for path in root.glob("media_*.db"):
+        suffix = path.stem[6:]
+        if not suffix.isascii() or not suffix.isdigit() or not path.is_file():
+            continue
+        account_scope.require_scope(path)
+        shards.append((int(suffix), str(path)))
+    return [path for _, path in sorted(shards)]
 
 
 def get_media_db() -> str:
-    """Find media_0.db (voice/media BLOBs) under the active db_storage."""
-    global _media_db_path
-    path = os.path.join(find_data_dir(), "message", "media_0.db")
-    if _media_db_path == path and os.path.exists(path):
-        return path
-    if os.path.exists(path):
-        _media_db_path = path
-        return path
-    raise FileNotFoundError("未找到 media_0.db")
+    """Compatibility helper for callers expecting one media database."""
+    shards = get_media_dbs()
+    if not shards:
+        raise FileNotFoundError("未找到语音数据库")
+    return shards[0]
 
 
 def load_contacts_from_db() -> dict[str, dict]:
